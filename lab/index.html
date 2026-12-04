@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="robots" content="noindex, nofollow" />
+<title>Lab · App Factory</title>
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:#10151c; --surface:#1a222c; --surface-alt:#161d25; --border:#29323d;
+    --text:#eef1f4; --muted:#9aa7b4; --accent:#e8a33d; --accent-soft:#e8a33d1f; --teal:#4fb5a6;
+    --ok:#4fb5a6; --bad:#e5636b; --radius:10px; --shadow:0 10px 30px rgba(0,0,0,.22);
+    --display:'Fraunces',serif; --body:'Inter',system-ui,sans-serif; --mono:'IBM Plex Mono',monospace;
+    color-scheme: dark;
+  }
+  @media (prefers-color-scheme: light) { :root {
+    --bg:#f7f4ee; --surface:#fff; --surface-alt:#f1ebdf; --border:#d8cfbf; --text:#171717; --muted:#5f584f;
+    --accent:#c67b18; --accent-soft:#c67b181a; --teal:#2b7a73; --ok:#2b7a73; --bad:#c0392b; --shadow:0 10px 30px rgba(34,34,34,.12);
+    color-scheme: light; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 var(--body); }
+  a { color: var(--accent); }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 24px 20px 64px; }
+  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; margin-bottom: 24px; }
+  h1 { font: 600 28px/1.1 var(--display); margin: 0; }
+  h1 .dot { color: var(--accent); }
+  h2 { font: 600 19px var(--display); margin: 0 0 12px; display:flex; align-items:center; gap:10px; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  button, .btn { font: 500 14px var(--body); border:1px solid var(--border); background:var(--surface); color:var(--text);
+    padding: 8px 14px; border-radius: 8px; cursor:pointer; text-decoration:none; display:inline-flex; gap:6px; align-items:center; }
+  button:hover { border-color: var(--accent); }
+  button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #10151c; }
+  button.icon { width: 36px; height: 36px; padding: 0; justify-content:center; font-size: 22px; line-height: 1; }
+  button:disabled { opacity: .5; cursor: default; }
+  section { background: var(--surface); border:1px solid var(--border); border-radius: var(--radius); padding: 18px; margin-bottom: 18px; }
+  .pill { font: 500 12px var(--mono); padding: 2px 8px; border-radius: 99px; border:1px solid var(--border); color: var(--muted); white-space:nowrap; }
+  .pill.warn { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+  .pill.ok { color: var(--ok); border-color: var(--ok); }
+  .pill.bad { color: var(--bad); border-color: var(--bad); }
+  .stats { display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+  .stat { background: var(--surface-alt); border-radius: 8px; padding: 12px 14px; }
+  .stat b { display:block; font: 600 22px var(--display); }
+  .bar { height: 6px; background: var(--border); border-radius: 99px; margin-top: 8px; overflow:hidden; }
+  .bar i { display:block; height:100%; background: var(--teal); }
+  .bar i.hot { background: var(--accent); }
+  .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+  .card { background: var(--surface-alt); border:1px solid var(--border); border-radius: 8px; padding: 14px; display:flex; flex-direction:column; gap:8px; }
+  .card.unchecked { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent-soft); }
+  .card h3 { margin:0; font: 600 16px var(--body); }
+  .card h3 a { color: var(--text); text-decoration: none; }
+  .card h3 a:hover { color: var(--accent); }
+  .card p { margin:0; color: var(--muted); font-size: 13.5px; flex: 1; }
+  .card .meta { font: 12px var(--mono); color: var(--muted); }
+  .card .actions { display:flex; gap:6px; flex-wrap:wrap; }
+  .card .actions button, .card .actions a { padding: 5px 10px; font-size: 13px; }
+  .empty { color: var(--muted); padding: 12px 0; }
+  table { width:100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td { text-align:left; padding: 8px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  td.num { font-family: var(--mono); text-align: right; white-space: nowrap; }
+  .scroll { overflow-x: auto; }
+  .idea { display:flex; gap:10px; align-items:flex-start; padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .idea:last-child { border-bottom: 0; }
+  .idea .body { flex:1; min-width: 0; }
+  .idea .instr { color: var(--muted); font-size: 13px; white-space: pre-wrap; max-height: 4.5em; overflow: hidden; }
+  dialog { background: var(--surface); color: var(--text); border:1px solid var(--border); border-radius: var(--radius); padding: 22px; width: min(560px, 92vw); box-shadow: var(--shadow); }
+  dialog::backdrop { background: rgba(0,0,0,.5); }
+  label { display:block; font-size: 13px; color: var(--muted); margin: 12px 0 4px; }
+  input, textarea, select { width:100%; font: 14px var(--body); background: var(--bg); color: var(--text); border:1px solid var(--border); border-radius: 8px; padding: 9px 10px; }
+  textarea { min-height: 160px; resize: vertical; }
+  .form-grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 14px; }
+  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--surface); border:1px solid var(--border); padding: 10px 16px; border-radius: 8px; box-shadow: var(--shadow); opacity:0; transition: opacity .2s; pointer-events:none; }
+  .toast.show { opacity: 1; }
+  .err { color: var(--bad); }
+  details summary { cursor: pointer; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>App Factory<span class="dot">.</span></h1>
+      <div class="sub" id="who">Loading…</div>
+    </div>
+    <div class="row">
+      <span class="pill" id="statusPill">…</span>
+      <button id="pauseBtn" disabled>Pause</button>
+      <button id="runBtn" disabled title="Ask the runner to start at its next hourly check">Run next check</button>
+      <button class="primary icon" id="addBtn" title="Add your own idea" aria-label="Add your own idea">+</button>
+    </div>
+  </header>
+
+  <section>
+    <h2>Usage this month</h2>
+    <div class="stats" id="stats"></div>
+    <p class="sub" style="margin:12px 0 0">Costs are the API-equivalent figures Claude Code reports per run. Compare against <code>/usage</code> now and then to calibrate the budgets below.</p>
+  </section>
+
+  <section>
+    <h2>Apps <span class="pill" id="appCount">0</span></h2>
+    <div class="grid" id="apps"></div>
+  </section>
+
+  <section>
+    <h2>Ideas queue</h2>
+    <div id="ideas"></div>
+  </section>
+
+  <section>
+    <h2>Runs</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>When</th><th>Task</th><th>App</th><th>Result</th><th class="num">Cost</th><th class="num">Turns</th><th class="num">Tokens out</th></tr></thead>
+      <tbody id="runs"></tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <details>
+      <summary><h2 style="display:inline-flex">Settings</h2></summary>
+      <form id="settingsForm">
+        <div class="form-grid">
+          <div><label for="s-runHours">Run hours (comma-separated, 0–23)</label><input id="s-runHours" name="runHours"></div>
+          <div><label for="s-blockedHours">Never run between (from,to)</label><input id="s-blockedHours" name="blockedHours"></div>
+          <div><label for="s-maxBudgetUsdPerRun">Max $ per run</label><input id="s-maxBudgetUsdPerRun" name="maxBudgetUsdPerRun" type="number" min="0.5" step="0.5"></div>
+          <div><label for="s-monthlyBudgetUsd">Monthly $ budget</label><input id="s-monthlyBudgetUsd" name="monthlyBudgetUsd" type="number" min="1" step="1"></div>
+          <div><label for="s-maxMinutesPerRun">Max minutes per run</label><input id="s-maxMinutesPerRun" name="maxMinutesPerRun" type="number" min="10" step="5"></div>
+          <div><label for="s-improveEvery">Improve an old app every N runs (0 = never)</label><input id="s-improveEvery" name="improveEvery" type="number" min="0" step="1"></div>
+          <div><label for="s-model">Model</label><select id="s-model" name="model"><option>opus</option><option>sonnet</option><option>haiku</option></select></div>
+        </div>
+        <div class="row" style="margin-top:14px"><button class="primary" type="submit">Save settings</button></div>
+      </form>
+    </details>
+  </section>
+</div>
+
+<dialog id="ideaDlg">
+  <form method="dialog" id="ideaForm">
+    <h2>New idea</h2>
+    <label for="ideaTitle">Title</label>
+    <input id="ideaTitle" required maxlength="200" placeholder="e.g. Pomodoro timer with ambient sounds">
+    <label for="ideaInstr">Instructions</label>
+    <textarea id="ideaInstr" maxlength="8000" placeholder="What should it do? Look and feel, must-haves, things to avoid…"></textarea>
+    <p class="sub">Manual ideas jump the queue: the next run builds this.</p>
+    <div class="row" style="justify-content:flex-end"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok">Add idea</button></div>
+  </form>
+</dialog>
+
+<dialog id="changeDlg">
+  <form method="dialog" id="changeForm">
+    <h2>Request changes · <span id="changeName"></span></h2>
+    <label for="changeText">What should change?</label>
+    <textarea id="changeText" maxlength="8000" required></textarea>
+    <div id="changeHistory" class="sub"></div>
+    <div class="row" style="justify-content:flex-end;margin-top:12px"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok">Queue change</button></div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const fmtDate = iso => iso ? new Date(iso).toLocaleString(undefined, { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' }) : '—';
+const money = n => '$' + (n || 0).toFixed(2);
+const kfmt = n => n >= 1e6 ? (n/1e6).toFixed(1)+'M' : n >= 1e3 ? Math.round(n/1e3)+'k' : String(n || 0);
+let S = null;
+
+function toast(msg, bad) { const t = $('#toast'); t.textContent = msg; t.className = 'toast show' + (bad ? ' err' : ''); clearTimeout(toast.t); toast.t = setTimeout(() => t.className = 'toast', 2600); }
+
+async function api(path, body) {
+  const r = await fetch('api/' + path, body === undefined ? { cache: 'no-store' } : {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-lab': '1' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.status);
+  return j;
+}
+
+async function load() {
+  try { S = await api('state'); render(); }
+  catch (e) { $('#who').innerHTML = `<span class="err">Could not load state: ${esc(e.message)}</span>`; }
+}
+
+function render() {
+  const { apps, ideas, runs, settings } = S;
+  $('#who').textContent = `Signed in as ${S.me}`;
+  const pill = $('#statusPill');
+  pill.textContent = settings.paused ? 'paused' : settings.runNow ? 'run requested' : `runs at ${settings.runHours.map(h => h + 'h').join(' · ')}`;
+  pill.className = 'pill ' + (settings.paused ? 'bad' : 'ok');
+  $('#pauseBtn').textContent = settings.paused ? 'Resume' : 'Pause';
+  $('#pauseBtn').disabled = false;
+  $('#runBtn').disabled = settings.paused || settings.runNow;
+
+  // usage
+  const month = new Date().toISOString().slice(0, 7);
+  const mr = runs.filter(r => (r.startedAt || '').startsWith(month));
+  const spent = mr.reduce((s, r) => s + (r.costUsd || 0), 0);
+  const pct = Math.min(100, spent / settings.monthlyBudgetUsd * 100);
+  const out = mr.reduce((s, r) => s + (r.tokens?.out || 0), 0);
+  const last = runs.at(-1);
+  $('#stats').innerHTML = `
+    <div class="stat"><span class="sub">Spent / budget</span><b>${money(spent)} <span class="sub">/ ${money(settings.monthlyBudgetUsd)}</span></b><div class="bar"><i class="${pct > 80 ? 'hot' : ''}" style="width:${pct}%"></i></div></div>
+    <div class="stat"><span class="sub">Runs this month</span><b>${mr.length}</b><span class="sub">${mr.filter(r => r.ok).length} ok · ${mr.filter(r => !r.ok).length} failed</span></div>
+    <div class="stat"><span class="sub">Output tokens</span><b>${kfmt(out)}</b><span class="sub">cap ${money(settings.maxBudgetUsdPerRun)} per run</span></div>
+    <div class="stat"><span class="sub">Last run</span><b style="font-size:16px">${last ? fmtDate(last.startedAt) : 'never'}</b><span class="sub">${last ? (last.ok ? '✓ ' : '✗ ') + esc(last.slug || last.kind) : ''}</span></div>`;
+
+  // apps (unchecked first, newest first)
+  const sorted = [...apps].sort((a, b) => (a.status === 'unchecked' ? 0 : 1) - (b.status === 'unchecked' ? 0 : 1) || b.updatedAt.localeCompare(a.updatedAt));
+  $('#appCount').textContent = apps.length;
+  $('#apps').innerHTML = sorted.length ? sorted.map(a => {
+    const q = (a.changeRequests || []).filter(c => c.status === 'queued').length;
+    return `<article class="card ${a.status === 'unchecked' ? 'unchecked' : ''}">
+      <div class="row" style="justify-content:space-between">
+        <span class="pill ${a.status === 'unchecked' ? 'warn' : 'ok'}">${a.status === 'unchecked' ? (a.version > 1 ? 'update unchecked' : 'new · unchecked') : 'checked'}</span>
+        <span class="meta">v${a.version} · ${a.origin}</span>
+      </div>
+      <h3><a href="${esc(a.url)}" target="_blank" rel="noopener" data-open="${esc(a.slug)}">${esc(a.name)} ↗</a></h3>
+      <p>${esc(a.description)}</p>
+      ${a.status === 'unchecked' && a.version > 1 ? `<div class="meta">What changed: ${esc(a.lastChange)}</div>` : ''}
+      <div class="meta">updated ${fmtDate(a.updatedAt)}${q ? ` · ${q} change${q > 1 ? 's' : ''} queued` : ''}</div>
+      <div class="actions">
+        <a class="btn" href="${esc(a.url)}" target="_blank" rel="noopener" data-open="${esc(a.slug)}">Open</a>
+        <button data-change="${esc(a.slug)}">Request change</button>
+        <a class="btn" href="${esc(a.repo)}" target="_blank" rel="noopener">Code</a>
+      </div>
+    </article>`; }).join('') : '<div class="empty">No apps yet. The first one appears after the next scheduled run.</div>';
+
+  // ideas
+  const shown = [...ideas].reverse().filter(i => i.status !== 'done').concat([...ideas].reverse().filter(i => i.status === 'done').slice(0, 5));
+  const cls = { queued: 'warn', building: 'warn', done: 'ok', failed: 'bad' };
+  $('#ideas').innerHTML = shown.length ? shown.map(i => `<div class="idea">
+      <span class="pill ${cls[i.status] || ''}">${i.status}</span>
+      <div class="body"><strong>${esc(i.title)}</strong>${i.slug ? ` → <span class="meta">${esc(i.slug)}</span>` : ''}
+        ${i.instructions ? `<div class="instr">${esc(i.instructions)}</div>` : ''}
+        ${i.error ? `<div class="sub err">${esc(i.error)}</div>` : ''}</div>
+      <div class="row">${i.status === 'failed' ? `<button data-retry="${i.id}">Retry</button>` : ''}
+        ${['queued', 'failed'].includes(i.status) ? `<button data-del="${i.id}" aria-label="Delete idea">Delete</button>` : ''}</div>
+    </div>`).join('') : '<div class="empty">No manual ideas. Use + to add one; otherwise the factory brainstorms its own.</div>';
+
+  // runs
+  $('#runs').innerHTML = [...runs].reverse().slice(0, 50).map(r => `<tr>
+      <td>${fmtDate(r.startedAt)}</td><td>${esc(r.kind)}</td><td>${esc(r.slug || '—')}</td>
+      <td>${r.ok ? '<span class="pill ok">ok</span>' : `<span class="pill bad" title="${esc(r.error)}">failed</span>`}</td>
+      <td class="num">${money(r.costUsd)}</td><td class="num">${r.turns || 0}</td><td class="num">${kfmt(r.tokens?.out)}</td></tr>`).join('')
+    || '<tr><td colspan="7" class="empty">No runs yet.</td></tr>';
+
+  // settings
+  const f = $('#settingsForm');
+  if (!f.contains(document.activeElement)) for (const el of f.elements) if (el.name && el.name in settings) {
+    el.value = Array.isArray(settings[el.name]) ? settings[el.name].join(', ') : settings[el.name];
+  }
+}
+
+async function act(path, body, msg) {
+  try { await api(path, body); if (msg) toast(msg); await load(); }
+  catch (e) { toast('Error: ' + e.message, true); }
+}
+
+document.addEventListener('click', e => {
+  const open = e.target.closest('[data-open]');
+  if (open) { const a = S.apps.find(x => x.slug === open.dataset.open); if (a?.status === 'unchecked') act('check', { slug: a.slug }); return; }
+  const ch = e.target.closest('[data-change]');
+  if (ch) {
+    const a = S.apps.find(x => x.slug === ch.dataset.change);
+    $('#changeName').textContent = a.name; $('#changeForm').dataset.slug = a.slug; $('#changeText').value = '';
+    const hist = (a.changeRequests || []).slice(-5).reverse();
+    $('#changeHistory').innerHTML = hist.length ? '<p>Previous requests:</p>' + hist.map(c => `<div>• [${c.status}] ${esc(c.text.slice(0, 140))}</div>`).join('') : '';
+    $('#changeDlg').showModal(); return;
+  }
+  const rt = e.target.closest('[data-retry]'); if (rt) return act('ideas/retry', { id: rt.dataset.retry }, 'Queued again');
+  const dl = e.target.closest('[data-del]'); if (dl && confirm('Delete this idea?')) return act('ideas/delete', { id: dl.dataset.del }, 'Deleted');
+});
+
+$('#addBtn').onclick = () => { $('#ideaForm').reset(); $('#ideaDlg').showModal(); };
+$('#ideaDlg').addEventListener('close', () => {
+  if ($('#ideaDlg').returnValue !== 'ok') return;
+  act('ideas', { title: $('#ideaTitle').value, instructions: $('#ideaInstr').value }, 'Idea queued');
+});
+$('#changeDlg').addEventListener('close', () => {
+  if ($('#changeDlg').returnValue !== 'ok') return;
+  act('change', { slug: $('#changeForm').dataset.slug, text: $('#changeText').value }, 'Change queued');
+});
+$('#pauseBtn').onclick = () => act('settings', { paused: !S.settings.paused }, S.settings.paused ? 'Resumed' : 'Paused');
+$('#runBtn').onclick = () => act('settings', { runNow: true }, 'The runner will start at its next hourly check');
+$('#settingsForm').onsubmit = e => {
+  e.preventDefault();
+  const v = n => $('#s-' + n).value;
+  const hours = s => s.split(',').map(x => parseInt(x, 10)).filter(n => n >= 0 && n <= 23);
+  act('settings', {
+    runHours: hours(v('runHours')), blockedHours: hours(v('blockedHours')).slice(0, 2),
+    maxBudgetUsdPerRun: +v('maxBudgetUsdPerRun'), monthlyBudgetUsd: +v('monthlyBudgetUsd'),
+    maxMinutesPerRun: +v('maxMinutesPerRun'), improveEvery: +v('improveEvery'), model: v('model'),
+  }, 'Settings saved');
+};
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+load();
+</script>
+</body>
+</html>
