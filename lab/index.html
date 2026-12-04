@@ -79,10 +79,21 @@
   .toast.show { opacity: 1; }
   .err { color: var(--bad); }
   details summary { cursor: pointer; }
+  #login { max-width: 360px; margin: 12vh auto; }
+  #login h1 { margin-bottom: 18px; }
+  body.locked #app, body:not(.locked) #login { display: none; }
 </style>
 </head>
-<body>
-<div class="wrap">
+<body class="locked">
+<form id="login" class="wrap" autocomplete="on">
+  <h1>Lab<span class="dot" style="color:var(--accent)">.</span></h1>
+  <input type="text" name="username" value="lab" autocomplete="username" hidden>
+  <label for="pw">Password</label>
+  <input id="pw" type="password" autocomplete="current-password" required autofocus>
+  <p class="err" id="loginErr" role="alert"></p>
+  <button class="primary" type="submit" style="width:100%;justify-content:center">Sign in</button>
+</form>
+<div class="wrap" id="app">
   <header>
     <div>
       <h1>App Factory<span class="dot">.</span></h1>
@@ -92,6 +103,7 @@
       <span class="pill" id="statusPill">…</span>
       <button id="pauseBtn" disabled>Pause</button>
       <button id="runBtn" disabled title="Ask the runner to start at its next hourly check">Run next check</button>
+      <button id="logoutBtn">Log out</button>
       <button class="primary icon" id="addBtn" title="Add your own idea" aria-label="Add your own idea">+</button>
     </div>
   </header>
@@ -182,13 +194,17 @@ async function api(path, body) {
 }
 
 async function load() {
-  try { S = await api('state'); render(); }
-  catch (e) { $('#who').innerHTML = `<span class="err">Could not load state: ${esc(e.message)}</span>`; }
+  try { S = await api('state'); document.body.classList.remove('locked'); render(); }
+  catch (e) {
+    if (e.message === 'unauthorized') { document.body.classList.add('locked'); $('#pw').focus(); return; }
+    document.body.classList.remove('locked');
+    $('#who').innerHTML = `<span class="err">Could not load state: ${esc(e.message)}</span>`;
+  }
 }
 
 function render() {
   const { apps, ideas, runs, settings } = S;
-  $('#who').textContent = `Signed in as ${S.me}`;
+  $('#who').textContent = `Updated ${new Date().toLocaleTimeString()}`;
   const pill = $('#statusPill');
   pill.textContent = settings.paused ? 'paused' : settings.runNow ? 'run requested' : `runs at ${settings.runHours.map(h => h + 'h').join(' · ')}`;
   pill.className = 'pill ' + (settings.paused ? 'bad' : 'ok');
@@ -297,7 +313,13 @@ $('#settingsForm').onsubmit = e => {
     maxMinutesPerRun: +v('maxMinutesPerRun'), improveEvery: +v('improveEvery'), model: v('model'),
   }, 'Settings saved');
 };
-document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+$('#login').onsubmit = async e => {
+  e.preventDefault(); $('#loginErr').textContent = '';
+  try { await api('login', { password: $('#pw').value }); $('#pw').value = ''; await load(); }
+  catch (err) { $('#loginErr').textContent = err.message === 'wrong password' ? 'Wrong password.' : 'Error: ' + err.message; }
+};
+$('#logoutBtn').onclick = async () => { await api('logout', {}).catch(() => {}); S = null; document.body.classList.add('locked'); };
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S) load(); });
 load();
 </script>
 </body>

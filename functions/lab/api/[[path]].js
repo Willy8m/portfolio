@@ -1,44 +1,49 @@
 // Private control-panel API for the app factory: /lab/api/*
-// Protected twice: Cloudflare Access in front of /lab, and here we verify the
-// Access JWT ourselves (fails closed, e.g. on *.pages.dev preview URLs).
+// Access: a single owner password (no third-party login). A successful login sets a
+// signed, HttpOnly session cookie valid for 30 days; changing the password logs everyone out.
 // Env (Pages > Settings > Variables and Secrets):
-//   GITHUB_TOKEN        secret: fine-grained PAT, Contents read/write on STATE_REPO only
-//   ACCESS_TEAM_DOMAIN  e.g. yourteam.cloudflareaccess.com
-//   ACCESS_AUD          Access application AUD tag
-//   ALLOWED_EMAIL       optional: only this email may use the API
-//   STATE_REPO          optional, default Willy8m/app-factory
+//   GITHUB_TOKEN   secret: fine-grained PAT, Contents read/write on STATE_REPO only
+//   LAB_PASSWORD   secret: the panel password (min 12 chars)
+//   STATE_REPO     optional, default Willy8m/app-factory
 
 const AUTHOR = { name: 'Guillem Barta', email: '97833203+Willy8m@users.noreply.github.com' };
 const SETTINGS_KEYS = ['paused', 'runNow', 'model', 'runHours', 'blockedHours', 'maxBudgetUsdPerRun', 'monthlyBudgetUsd', 'maxMinutesPerRun', 'improveEvery'];
+const SESSION_DAYS = 30;
 
-const json = (data, status = 200) => new Response(JSON.stringify(data), {
-  status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), {
+  status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers },
 });
 
-// ---------- Access JWT ----------
-const b64url = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(s.length / 4) * 4, '=')), c => c.charCodeAt(0));
-let certCache = { at: 0, keys: [] };
+// ---------- password + session ----------
+const enc = new TextEncoder();
+const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+const sha256 = s => crypto.subtle.digest('SHA-256', enc.encode(s));
 
-async function verifyAccess(request, env) {
-  const token = request.headers.get('cf-access-jwt-assertion');
-  if (!token || !env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD) return null;
-  const [h, p, s] = token.split('.');
-  const header = JSON.parse(new TextDecoder().decode(b64url(h)));
-  const payload = JSON.parse(new TextDecoder().decode(b64url(p)));
-  if (Date.now() - certCache.at > 3600e3) {
-    const r = await fetch(`https://${env.ACCESS_TEAM_DOMAIN}/cdn-cgi/access/certs`);
-    certCache = { at: Date.now(), keys: (await r.json()).keys };
-  }
-  const jwk = certCache.keys.find(k => k.kid === header.kid);
-  if (!jwk || header.alg !== 'RS256') return null;
-  const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
-  const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64url(s), new TextEncoder().encode(`${h}.${p}`));
-  const aud = [].concat(payload.aud);
-  if (!ok || !aud.includes(env.ACCESS_AUD) || payload.exp * 1000 < Date.now()) return null;
-  if (payload.iss !== `https://${env.ACCESS_TEAM_DOMAIN}`) return null;
-  if (env.ALLOWED_EMAIL && payload.email?.toLowerCase() !== env.ALLOWED_EMAIL.toLowerCase()) return null;
-  return payload.email || 'unknown';
+function sameBytes(a, b) {
+  a = new Uint8Array(a); b = new Uint8Array(b);
+  if (a.length !== b.length) return false;
+  let d = 0; for (let i = 0; i < a.length; i++) d |= a[i] ^ b[i];
+  return d === 0;
 }
+
+async function sign(env, msg) {
+  const key = await crypto.subtle.importKey('raw', await sha256('lab-session|' + env.LAB_PASSWORD + '|' + env.GITHUB_TOKEN),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return hex(await crypto.subtle.sign('HMAC', key, enc.encode(msg)));
+}
+
+async function makeSession(env) {
+  const exp = Date.now() + SESSION_DAYS * 86400e3;
+  return `${exp}.${await sign(env, String(exp))}`;
+}
+
+async function validSession(request, env) {
+  const m = (request.headers.get('cookie') || '').match(/(?:^|;\s*)lab_session=(\d+)\.([0-9a-f]{64})/);
+  if (!m || Number(m[1]) < Date.now()) return false;
+  return sameBytes(enc.encode(await sign(env, m[1])), enc.encode(m[2]));
+}
+
+const cookie = (value, maxAge) => `lab_session=${value}; Path=/lab; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
 
 // ---------- GitHub state ----------
 function ghFetch(env, path, init = {}) {
@@ -79,19 +84,24 @@ const str = (v, max) => String(v ?? '').trim().slice(0, max);
 
 // ---------- routes ----------
 export async function onRequest({ request, env, params }) {
-  const email = await verifyAccess(request, env).catch(() => null);
-  if (!email) return json({ error: 'unauthorized' }, 401);
-  if (!env.GITHUB_TOKEN) return json({ error: 'GITHUB_TOKEN not configured' }, 500);
-
+  if (!env.LAB_PASSWORD || env.LAB_PASSWORD.length < 12 || !env.GITHUB_TOKEN) return json({ error: 'panel not configured' }, 503);
   const route = (params.path || []).join('/');
   const method = request.method;
   if (method !== 'GET' && request.headers.get('x-lab') !== '1') return json({ error: 'bad request' }, 400);
   const body = method === 'POST' ? await request.json().catch(() => ({})) : {};
 
+  if (method === 'POST' && route === 'login') {
+    const ok = sameBytes(await sha256(String(body.password ?? '')), await sha256(env.LAB_PASSWORD));
+    if (!ok) { await new Promise(r => setTimeout(r, 1500)); return json({ error: 'wrong password' }, 401); }
+    return json({ ok: true }, 200, { 'set-cookie': cookie(await makeSession(env), SESSION_DAYS * 86400) });
+  }
+  if (method === 'POST' && route === 'logout') return json({ ok: true }, 200, { 'set-cookie': cookie('', 0) });
+  if (!(await validSession(request, env))) return json({ error: 'unauthorized' }, 401);
+
   try {
     if (method === 'GET' && route === 'state') {
       const [apps, ideas, runs, settings] = await Promise.all(['apps', 'ideas', 'runs', 'settings'].map(n => read(env, n).then(r => r.data)));
-      return json({ me: email, apps, ideas, runs: runs.slice(-200), settings });
+      return json({ apps, ideas, runs: runs.slice(-200), settings });
     }
     if (method === 'POST' && route === 'check') {
       await update(env, 'apps', l => l.map(a => a.slug === body.slug ? { ...a, status: 'checked', checkedAt: new Date().toISOString() } : a), `checked ${body.slug}`);
