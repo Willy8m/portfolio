@@ -100,8 +100,9 @@ export async function onRequest({ request, env, params }) {
 
   try {
     if (method === 'GET' && route === 'state') {
-      const [apps, ideas, runs, settings] = await Promise.all(['apps', 'ideas', 'runs', 'settings'].map(n => read(env, n).then(r => r.data)));
-      return json({ apps, ideas, runs: runs.slice(-200), settings });
+      const [apps, ideas, runs, settings, briefs] = await Promise.all(['apps', 'ideas', 'runs', 'settings', 'briefs']
+        .map(n => read(env, n).then(r => r.data, e => n === 'briefs' ? { activeId: null, versions: [] } : Promise.reject(e))));
+      return json({ briefs, apps, ideas, runs: runs.slice(-200), settings });
     }
     if (method === 'POST' && route === 'check') {
       await update(env, 'apps', l => l.map(a => a.slug === body.slug ? { ...a, status: 'checked', checkedAt: new Date().toISOString() } : a), `checked ${body.slug}`);
@@ -127,6 +128,19 @@ export async function onRequest({ request, env, params }) {
       if (!text) return json({ error: 'text required' }, 400);
       const cr = { id: id(), text, status: 'queued', createdAt: new Date().toISOString() };
       await update(env, 'apps', l => l.map(a => a.slug === body.slug ? { ...a, changeRequests: [...(a.changeRequests || []), cr] } : a), `change request for ${body.slug}`);
+      return json({ ok: true });
+    }
+    if (method === 'POST' && route === 'briefs') {
+      const text = str(body.text, 20000), title = str(body.title, 120) || 'Untitled';
+      if (!text) return json({ error: 'text required' }, 400);
+      const b = await update(env, 'briefs', d => {
+        const n = Math.max(0, ...d.versions.map(v => parseInt(v.id.slice(1), 10) || 0)) + 1;
+        return { activeId: 'b' + n, versions: [...d.versions, { id: 'b' + n, title, text, note: str(body.note, 300), createdAt: new Date().toISOString() }] };
+      }, `brief "${title}"`);
+      return json({ ok: true, activeId: b.activeId });
+    }
+    if (method === 'POST' && route === 'briefs/activate') {
+      await update(env, 'briefs', d => ({ ...d, activeId: d.versions.some(v => v.id === body.id) ? body.id : d.activeId }), `activate brief ${body.id}`);
       return json({ ok: true });
     }
     if (method === 'POST' && route === 'settings') {

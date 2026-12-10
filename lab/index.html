@@ -79,6 +79,15 @@
   .toast.show { opacity: 1; }
   .err { color: var(--bad); }
   details summary { cursor: pointer; }
+  #briefText { min-height: 260px; font: 13.5px/1.5 var(--mono); }
+  .ver { display:flex; gap:10px; align-items:flex-start; padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .ver:last-child { border-bottom: 0; }
+  .ver .body { flex: 1; min-width: 0; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+  .chips a { font-size: 12.5px; text-decoration: none; border:1px solid var(--border); border-radius: 99px; padding: 1px 9px; color: var(--text); }
+  .chips a:hover { border-color: var(--accent); color: var(--accent); }
+  .brief-grid { display:grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 18px; }
+  @media (max-width: 800px) { .brief-grid { grid-template-columns: 1fr; } }
   #login { max-width: 360px; margin: 12vh auto; }
   #login h1 { margin-bottom: 18px; }
   body.locked #app, body:not(.locked) #login { display: none; }
@@ -111,6 +120,23 @@
     <h2>Usage this month</h2>
     <div class="stats" id="stats"></div>
     <p class="sub" style="margin:12px 0 0">Builds run in Claude's cloud and count against your Claude plan. When a weekly or monthly build limit is reached, builds stop until the next week or month starts. Compare with <code>/usage</code> now and then and adjust the limits in Settings.</p>
+  </section>
+
+  <section>
+    <h2>Steering brief <span class="pill ok" id="briefActive">none</span></h2>
+    <p class="sub" style="margin-top:-6px">Guides every app the factory invents (not your manual ideas). Saving creates a new version; apps remember which version made them.</p>
+    <div class="brief-grid">
+      <form id="briefForm">
+        <label for="briefTitle">Title</label>
+        <input id="briefTitle" maxlength="120" placeholder="e.g. Web games">
+        <label for="briefText">Brief</label>
+        <textarea id="briefText" maxlength="20000" placeholder="What kind of apps should the factory make? Theme, topic, genre, look and feel, must-haves…"></textarea>
+        <label for="briefNote">What changed (optional)</label>
+        <input id="briefNote" maxlength="300" placeholder="e.g. Focus on puzzle games">
+        <div class="row" style="margin-top:12px"><button class="primary" type="submit" id="briefSave">Save as new version</button><button type="button" id="briefReset">Reset to active</button><span class="sub" id="briefDirty"></span></div>
+      </form>
+      <div><label>History</label><div id="briefHistory"></div></div>
+    </div>
   </section>
 
   <section>
@@ -229,7 +255,7 @@ function render() {
     return `<article class="card ${a.status === 'unchecked' ? 'unchecked' : ''}">
       <div class="row" style="justify-content:space-between">
         <span class="pill ${a.status === 'unchecked' ? 'warn' : 'ok'}">${a.status === 'unchecked' ? (a.version > 1 ? 'update unchecked' : 'new · unchecked') : 'checked'}</span>
-        <span class="meta">v${a.version} · ${a.origin}</span>
+        <span class="meta">v${a.version} · ${a.origin}${a.briefId ? ' · brief ' + esc(a.briefId) : ''}</span>
       </div>
       <h3><a href="${esc(a.url)}" target="_blank" rel="noopener" data-open="${esc(a.slug)}">${esc(a.name)} ↗</a></h3>
       <p>${esc(a.description)}</p>
@@ -261,12 +287,35 @@ function render() {
       <td class="num">${r.endedAt ? Math.round((new Date(r.endedAt) - new Date(r.startedAt)) / 60000) : '—'}</td><td>${esc(r.where || 'pc')}</td></tr>`).join('')
     || '<tr><td colspan="6" class="empty">No runs yet.</td></tr>';
 
+  renderBriefs();
+
   // settings
   const f = $('#settingsForm');
   if (!f.contains(document.activeElement)) for (const el of f.elements) if (el.name && el.name in settings) {
     el.value = Array.isArray(settings[el.name]) ? settings[el.name].join(', ') : settings[el.name];
   }
 }
+
+function activeBrief() { return S.briefs.versions.find(v => v.id === S.briefs.activeId); }
+function renderBriefs() {
+  const { briefs, apps } = S, cur = activeBrief();
+  $('#briefActive').textContent = cur ? `active: ${cur.id} · ${cur.title}` : 'none: default variety';
+  const form = $('#briefForm');
+  if (!form.contains(document.activeElement) && !form.dataset.dirty) {
+    $('#briefTitle').value = cur?.title || ''; $('#briefText').value = cur?.text || ''; $('#briefNote').value = '';
+  }
+  $('#briefHistory').innerHTML = briefs.versions.length ? [...briefs.versions].reverse().map(v => {
+    const made = apps.filter(a => a.briefId === v.id);
+    return `<div class="ver">
+      <span class="pill ${v.id === briefs.activeId ? 'ok' : ''}">${esc(v.id)}</span>
+      <div class="body"><strong>${esc(v.title)}</strong> <span class="meta">· ${fmtDate(v.createdAt)}</span>
+        ${v.note ? `<div class="sub">${esc(v.note)}</div>` : ''}
+        <div class="chips">${made.length ? made.map(a => `<a href="${esc(a.url)}" target="_blank" rel="noopener" data-open="${esc(a.slug)}">${esc(a.name)}</a>`).join('') : '<span class="sub">no apps yet</span>'}</div></div>
+      <div class="row"><button data-brief-view="${esc(v.id)}">Edit from this</button>${v.id !== briefs.activeId ? `<button data-brief-use="${esc(v.id)}">Make active</button>` : ''}</div>
+    </div>`; }).join('') : '<div class="empty">No briefs yet. Write one and save it.</div>';
+}
+function markBriefDirty() { const a = activeBrief(); const dirty = $('#briefText').value !== (a?.text || '') || $('#briefTitle').value !== (a?.title || '');
+  $('#briefForm').dataset.dirty = dirty ? '1' : ''; $('#briefDirty').textContent = dirty ? 'unsaved changes' : ''; }
 
 async function act(path, body, msg) {
   try { await api(path, body); if (msg) toast(msg); await load(); }
@@ -284,6 +333,9 @@ document.addEventListener('click', e => {
     $('#changeHistory').innerHTML = hist.length ? '<p>Previous requests:</p>' + hist.map(c => `<div>• [${c.status}] ${esc(c.text.slice(0, 140))}${c.status === 'failed' ? ` <span class="err">(${esc((c.error || '').slice(0, 120))})</span>` : ''}</div>`).join('') : '';
     $('#changeDlg').showModal(); return;
   }
+  const bv = e.target.closest('[data-brief-view]');
+  if (bv) { const v = S.briefs.versions.find(x => x.id === bv.dataset.briefView); $('#briefTitle').value = v.title; $('#briefText').value = v.text; $('#briefNote').value = ''; markBriefDirty(); $('#briefText').focus(); return; }
+  const bu = e.target.closest('[data-brief-use]'); if (bu) return act('briefs/activate', { id: bu.dataset.briefUse }, 'Brief ' + bu.dataset.briefUse + ' is now active');
   const rt = e.target.closest('[data-retry]'); if (rt) return act('ideas/retry', { id: rt.dataset.retry }, 'Queued again');
   const dl = e.target.closest('[data-del]'); if (dl && confirm('Delete this idea?')) return act('ideas/delete', { id: dl.dataset.del }, 'Deleted');
 });
@@ -297,6 +349,18 @@ $('#changeDlg').addEventListener('close', () => {
   if ($('#changeDlg').returnValue !== 'ok') return;
   act('change', { slug: $('#changeForm').dataset.slug, text: $('#changeText').value }, 'Change queued');
 });
+$('#briefText').addEventListener('input', markBriefDirty);
+$('#briefTitle').addEventListener('input', markBriefDirty);
+$('#briefReset').onclick = () => { $('#briefForm').dataset.dirty = ''; $('#briefDirty').textContent = ''; renderBriefs(); };
+$('#briefForm').onsubmit = async e => {
+  e.preventDefault();
+  if (!$('#briefText').value.trim()) return toast('The brief is empty', true);
+  const a = activeBrief();
+  if (a && $('#briefText').value === a.text && $('#briefTitle').value === a.title) return toast('Nothing changed');
+  $('#briefForm').dataset.dirty = '';
+  await act('briefs', { title: $('#briefTitle').value, text: $('#briefText').value, note: $('#briefNote').value }, 'Saved as a new version and made active');
+  $('#briefDirty').textContent = '';
+};
 $('#pauseBtn').onclick = () => act('settings', { paused: !S.settings.paused }, S.settings.paused ? 'Resumed' : 'Paused');
 $('#settingsForm').onsubmit = e => {
   e.preventDefault();
