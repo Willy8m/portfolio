@@ -170,6 +170,12 @@
   </section>
 
   <section>
+    <h2>Suggestions <span class="pill" id="sugCount">0</span></h2>
+    <p class="sub" style="margin-top:-6px">Ideas visitors send from your portfolio and the apps gallery. Accepting one queues it for the next build.</p>
+    <div id="suggestions"></div>
+  </section>
+
+  <section>
     <h2>Ideas queue</h2>
     <div id="ideas"></div>
   </section>
@@ -314,6 +320,7 @@ function render() {
     || '<tr><td colspan="6" class="empty">No runs yet.</td></tr>';
 
   renderBriefs();
+  renderSuggestions();
 
   // settings
   const f = $('#settingsForm');
@@ -322,6 +329,21 @@ function render() {
   }
 }
 
+function renderSuggestions() {
+  const list = S.suggestions || [];
+  const pending = list.filter(x => x.status === 'pending').reverse();
+  const done = list.filter(x => x.status !== 'pending').reverse().slice(0, 8);
+  $('#sugCount').textContent = pending.length ? `${pending.length} new` : '0';
+  $('#sugCount').className = 'pill' + (pending.length ? ' warn' : '');
+  const row = x => `<div class="idea">
+      <span class="pill ${x.status === 'pending' ? 'warn' : x.status === 'accepted' ? 'ok' : ''}">${x.status}</span>
+      <div class="body"><strong>${esc(x.title)}</strong> <span class="meta">· ${fmtDate(x.createdAt)}${x.name ? ' · from ' + esc(x.name) : ''}</span>
+        ${x.details ? `<div class="instr">${esc(x.details)}</div>` : ''}</div>
+      ${x.status === 'pending' ? `<div class="row"><button class="primary" data-sug-accept="${esc(x.id)}">Accept</button><button data-sug-decline="${esc(x.id)}">Decline</button></div>` : ''}
+    </div>`;
+  $('#suggestions').innerHTML = (pending.length ? pending.map(row).join('') : '<div class="empty">No new suggestions.</div>')
+    + (done.length ? `<details style="margin-top:10px"><summary class="sub">Recently decided</summary>${done.map(row).join('')}</details>` : '');
+}
 function activeBrief() { return S.briefs.versions.find(v => v.id === S.briefs.activeId); }
 function renderBriefs() {
   const { briefs, apps } = S, cur = activeBrief();
@@ -359,6 +381,10 @@ document.addEventListener('click', e => {
     $('#changeHistory').innerHTML = hist.length ? '<p>Previous requests:</p>' + hist.map(c => `<div>• [${c.status}] ${esc(c.text.slice(0, 140))}${c.status === 'failed' ? ` <span class="err">(${esc((c.error || '').slice(0, 120))})</span>` : ''}</div>`).join('') : '';
     $('#changeDlg').showModal(); return;
   }
+  const sa = e.target.closest('[data-sug-accept]');
+  if (sa) { const note = prompt('Accept this suggestion. Optional notes for the build (or leave empty):', ''); if (note === null) return;
+    return act('suggestions/accept', { id: sa.dataset.sugAccept, note }, 'Accepted: queued for the next build'); }
+  const sd = e.target.closest('[data-sug-decline]'); if (sd) return act('suggestions/decline', { id: sd.dataset.sugDecline }, 'Declined');
   const bv = e.target.closest('[data-brief-view]');
   if (bv) { const v = S.briefs.versions.find(x => x.id === bv.dataset.briefView); $('#briefTitle').value = v.title; $('#briefText').value = v.text; $('#briefNote').value = ''; markBriefDirty(); $('#briefText').focus(); return; }
   const bu = e.target.closest('[data-brief-use]'); if (bu) return act('briefs/activate', { id: bu.dataset.briefUse }, 'Brief ' + bu.dataset.briefUse + ' is now active');

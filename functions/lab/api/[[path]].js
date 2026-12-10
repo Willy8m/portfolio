@@ -145,9 +145,9 @@ export async function onRequest({ request, env, params }) {
 
   try {
     if (method === 'GET' && route === 'state') {
-      const [apps, ideas, runs, settings, briefs] = await Promise.all(['apps', 'ideas', 'runs', 'settings', 'briefs']
-        .map(n => read(env, n).then(r => r.data, e => n === 'briefs' ? { activeId: null, versions: [] } : Promise.reject(e))));
-      return json({ briefs, apps, ideas, runs: runs.slice(-200), settings });
+      const [apps, ideas, runs, settings, briefs, suggestions] = await Promise.all(['apps', 'ideas', 'runs', 'settings', 'briefs', 'suggestions']
+        .map(n => read(env, n).then(r => r.data, e => n === 'briefs' ? { activeId: null, versions: [] } : n === 'suggestions' ? [] : Promise.reject(e))));
+      return json({ suggestions: suggestions.slice(-300), briefs, apps, ideas, runs: runs.slice(-200), settings });
     }
     if (method === 'POST' && route === 'check') {
       await update(env, 'apps', l => l.map(a => a.slug === body.slug ? { ...a, status: 'checked', checkedAt: new Date().toISOString() } : a), `checked ${body.slug}`);
@@ -186,6 +186,22 @@ export async function onRequest({ request, env, params }) {
     }
     if (method === 'POST' && route === 'briefs/activate') {
       await update(env, 'briefs', d => ({ ...d, activeId: d.versions.some(v => v.id === body.id) ? body.id : d.activeId }), `activate brief ${body.id}`);
+      return json({ ok: true });
+    }
+    if (method === 'POST' && route === 'suggestions/accept') {
+      let picked;
+      await update(env, 'suggestions', l => l.map(x => x.id === body.id && x.status === 'pending' ? (picked = { ...x, status: 'accepted', decidedAt: new Date().toISOString() }) : x), `accept suggestion ${body.id}`);
+      if (!picked) return json({ error: 'not pending' }, 409);
+      const note = str(body.note, 2000);
+      const instructions = [picked.details, note && `Owner's notes: ${note}`,
+        picked.name ? `Suggested by a visitor, ${picked.name}: credit them in README.md ("Idea suggested by ${picked.name}").` : 'Suggested by an anonymous visitor: mention "Idea suggested by a visitor" in README.md.']
+        .filter(Boolean).join('\n\n');
+      const idea = { id: id(), title: picked.title, instructions, status: 'queued', createdAt: new Date().toISOString(), suggestionId: picked.id };
+      await update(env, 'ideas', l => [...l, idea], `idea from suggestion "${picked.title}"`);
+      return json({ ok: true, idea });
+    }
+    if (method === 'POST' && route === 'suggestions/decline') {
+      await update(env, 'suggestions', l => l.map(x => x.id === body.id && x.status === 'pending' ? { ...x, status: 'declined', decidedAt: new Date().toISOString() } : x), `decline suggestion ${body.id}`);
       return json({ ok: true });
     }
     if (method === 'POST' && route === 'settings') {

@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="css/style.css?v=20261210c" />
+  <link rel="stylesheet" href="css/style.css?v=20261210d" />
 </head>
 <body>
 
@@ -231,8 +231,30 @@
         <div class="work__grid" id="labGrid">
           <noscript><p><a href="https://apps.guillembarta.com/" class="work-card__link">Browse the apps →</a></p></noscript>
         </div>
-        <a href="https://apps.guillembarta.com/" class="work-card__link" id="labAll" target="_blank" rel="noopener">See all apps →</a>
+        <div class="lab__actions">
+          <a href="https://apps.guillembarta.com/" class="work-card__link" id="labAll" target="_blank" rel="noopener">See all apps →</a>
+          <button type="button" class="btn btn--ghost" id="suggestOpen">Suggest an app</button>
+        </div>
       </div>
+      <dialog class="suggest" id="suggestDlg" aria-labelledby="suggestTitle">
+        <form id="suggestForm" novalidate>
+          <h3 id="suggestTitle">Suggest an app</h3>
+          <p class="suggest__lede">Have an idea for a small web app? If I like it, the agents build it, and you get credited in its README.</p>
+          <label for="sgTitle">Idea</label>
+          <input id="sgTitle" maxlength="120" required placeholder="e.g. A metronome that speeds up as you practice">
+          <label for="sgDetails">Details <span>(optional)</span></label>
+          <textarea id="sgDetails" maxlength="2000" rows="5" placeholder="What should it do? Who is it for?"></textarea>
+          <label for="sgName">Name for credit <span>(optional)</span></label>
+          <input id="sgName" maxlength="60" autocomplete="nickname">
+          <input class="suggest__hp" id="sgWebsite" tabindex="-1" autocomplete="off" aria-hidden="true" placeholder="Leave empty">
+          <p class="suggest__note">Please don't include personal details. Nothing else is collected.</p>
+          <p class="suggest__msg" id="sgMsg" role="status"></p>
+          <div class="suggest__row">
+            <button type="button" class="btn btn--ghost" id="sgCancel">Cancel</button>
+            <button type="submit" class="btn btn--primary" id="sgSend">Send idea</button>
+          </div>
+        </form>
+      </dialog>
     </section>
 
     <!-- ============ OFF THE CLOCK (photo tunnel, photos come from assets/gallery/gallery.json) ============ -->
@@ -294,6 +316,6 @@
     </div>
   </footer>
 
-  <script src="js/main.js?v=20261210c"></script>
+  <script src="js/main.js?v=20261210d"></script>
 </body>
 </html>

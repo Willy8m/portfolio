@@ -440,6 +440,23 @@ h3 { font-size: 1.25rem; }
    10. TRAIL (personal / off the clock)
    Reuses the ridge motif at a smaller scale, purely decorative here.
    ========================================================================== */
+.lab__actions { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; margin-top: 20px; }
+.lab__actions .work-card__link { margin-top: 0; }
+.lab__actions .btn { font-size: 0.9rem; padding: 10px 18px; }
+.suggest { width: min(520px, 92vw); padding: 28px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.suggest::backdrop { background: rgba(0, 0, 0, 0.55); }
+.suggest h3 { margin: 0 0 6px; }
+.suggest__lede, .suggest__note { color: var(--text-muted); font-size: 0.9rem; margin: 0 0 8px; }
+.suggest__note { font-size: 0.8rem; margin-top: 12px; }
+.suggest label { display: block; font-size: 0.85rem; color: var(--text-muted); margin: 14px 0 6px; }
+.suggest label span { opacity: 0.7; }
+.suggest input, .suggest textarea { width: 100%; font: inherit; font-size: 0.95rem; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+.suggest input:focus-visible, .suggest textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.suggest textarea { resize: vertical; }
+.suggest .suggest__hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+.suggest__msg { min-height: 1.2em; font-size: 0.9rem; margin: 8px 0 0; }
+.suggest__msg.is-error { color: #e5636b; }
+.suggest__row { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
 .trail__ridge { height: 70px; margin-top: 36px; }
 .trail__ridge svg { width: 100%; height: 100%; display: block; }
 .trail__ridge path { fill: none; stroke: var(--accent-2); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }

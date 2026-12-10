@@ -310,3 +310,32 @@ revealTargets.forEach((el) => observer.observe(el));
   lightbox.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
   lightbox.addEventListener('touchend', (e) => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 40) step(dx < 0 ? 1 : -1); x0 = null; });
 })();
+
+// --------------------------------------------------------------------------
+// 8. SUGGEST AN APP (mailbox): posts to /api/suggest (Cloudflare Pages Function)
+// --------------------------------------------------------------------------
+(function suggestBox() {
+  const dlg = document.getElementById('suggestDlg');
+  if (!dlg) return;
+  const form = document.getElementById('suggestForm'), msg = document.getElementById('sgMsg'), send = document.getElementById('sgSend');
+  let openedAt = 0;
+  const say = (text, error) => { msg.textContent = text; msg.classList.toggle('is-error', !!error); };
+  document.getElementById('suggestOpen').addEventListener('click', () => { form.reset(); say(''); send.disabled = false; openedAt = Date.now(); dlg.showModal(); });
+  document.getElementById('sgCancel').addEventListener('click', () => dlg.close());
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const title = document.getElementById('sgTitle').value.trim();
+    if (title.length < 3) { say('Please give your idea a short title.', true); return; }
+    send.disabled = true; say('Sending…');
+    try {
+      const r = await fetch('/api/suggest', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+        title, details: document.getElementById('sgDetails').value, name: document.getElementById('sgName').value,
+        website: document.getElementById('sgWebsite').value, t: Date.now() - openedAt }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || 'Something went wrong.');
+      say('Thanks! Your idea is in the mailbox.');
+      setTimeout(() => dlg.close(), 1800);
+    } catch (err) { say(err.message, true); send.disabled = false; }
+  });
+})();
