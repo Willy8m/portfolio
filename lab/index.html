@@ -102,7 +102,6 @@
     <div class="row">
       <span class="pill" id="statusPill">…</span>
       <button id="pauseBtn" disabled>Pause</button>
-      <button id="runBtn" disabled title="Ask the runner to start at its next hourly check">Run next check</button>
       <button id="logoutBtn">Log out</button>
       <button class="primary icon" id="addBtn" title="Add your own idea" aria-label="Add your own idea">+</button>
     </div>
@@ -111,7 +110,7 @@
   <section>
     <h2>Usage this month</h2>
     <div class="stats" id="stats"></div>
-    <p class="sub" style="margin:12px 0 0">Costs are the API-equivalent figures Claude Code reports per run. Compare against <code>/usage</code> now and then to calibrate the budgets below.</p>
+    <p class="sub" style="margin:12px 0 0">Builds run in Claude's cloud and count against your Claude plan. When a weekly or monthly build limit is reached, builds stop until the next week or month starts. Compare with <code>/usage</code> now and then and adjust the limits in Settings.</p>
   </section>
 
   <section>
@@ -127,7 +126,7 @@
   <section>
     <h2>Runs</h2>
     <div class="scroll"><table>
-      <thead><tr><th>When</th><th>Task</th><th>App</th><th>Result</th><th class="num">Cost</th><th class="num">Turns</th><th class="num">Tokens out</th></tr></thead>
+      <thead><tr><th>When</th><th>Task</th><th>App</th><th>Result</th><th class="num">Minutes</th><th>Where</th></tr></thead>
       <tbody id="runs"></tbody>
     </table></div>
   </section>
@@ -137,13 +136,9 @@
       <summary><h2 style="display:inline-flex">Settings</h2></summary>
       <form id="settingsForm">
         <div class="form-grid">
-          <div><label for="s-runHours">Run hours (comma-separated, 0–23)</label><input id="s-runHours" name="runHours"></div>
-          <div><label for="s-blockedHours">Never run between (from,to)</label><input id="s-blockedHours" name="blockedHours"></div>
-          <div><label for="s-maxBudgetUsdPerRun">Max $ per run</label><input id="s-maxBudgetUsdPerRun" name="maxBudgetUsdPerRun" type="number" min="0.5" step="0.5"></div>
-          <div><label for="s-monthlyBudgetUsd">Monthly $ budget</label><input id="s-monthlyBudgetUsd" name="monthlyBudgetUsd" type="number" min="1" step="1"></div>
-          <div><label for="s-maxMinutesPerRun">Max minutes per run</label><input id="s-maxMinutesPerRun" name="maxMinutesPerRun" type="number" min="10" step="5"></div>
-          <div><label for="s-improveEvery">Improve an old app every N runs (0 = never)</label><input id="s-improveEvery" name="improveEvery" type="number" min="0" step="1"></div>
-          <div><label for="s-model">Model</label><select id="s-model" name="model"><option>opus</option><option>sonnet</option><option>haiku</option></select></div>
+          <div><label for="s-weeklyRunLimit">Max builds per week (Mon–Sun)</label><input id="s-weeklyRunLimit" name="weeklyRunLimit" type="number" min="0" step="1"></div>
+          <div><label for="s-monthlyRunLimit">Max builds per month</label><input id="s-monthlyRunLimit" name="monthlyRunLimit" type="number" min="0" step="1"></div>
+          <div><label for="s-improveEvery">Improve an old app every N builds (0 = never)</label><input id="s-improveEvery" name="improveEvery" type="number" min="0" step="1"></div>
         </div>
         <div class="row" style="margin-top:14px"><button class="primary" type="submit">Save settings</button></div>
       </form>
@@ -206,23 +201,24 @@ function render() {
   const { apps, ideas, runs, settings } = S;
   $('#who').textContent = `Updated ${new Date().toLocaleTimeString()}`;
   const pill = $('#statusPill');
-  pill.textContent = settings.paused ? 'paused' : settings.runNow ? 'run requested' : `runs at ${settings.runHours.map(h => h + 'h').join(' · ')}`;
+  pill.textContent = settings.paused ? 'paused' : settings.schedule || 'running';
   pill.className = 'pill ' + (settings.paused ? 'bad' : 'ok');
   $('#pauseBtn').textContent = settings.paused ? 'Resume' : 'Pause';
   $('#pauseBtn').disabled = false;
-  $('#runBtn').disabled = settings.paused || settings.runNow;
 
   // usage
-  const month = new Date().toISOString().slice(0, 7);
+  const now = new Date();
+  const month = now.toISOString().slice(0, 7);
+  const weekStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - (now.getUTCDay() + 6) % 7));
   const mr = runs.filter(r => (r.startedAt || '').startsWith(month));
-  const spent = mr.reduce((s, r) => s + (r.costUsd || 0), 0);
-  const pct = Math.min(100, spent / settings.monthlyBudgetUsd * 100);
-  const out = mr.reduce((s, r) => s + (r.tokens?.out || 0), 0);
+  const wr = runs.filter(r => new Date(r.startedAt) >= weekStart);
   const last = runs.at(-1);
+  const meter = (label, n, max) => { const pct = max ? Math.min(100, n / max * 100) : 100;
+    return `<div class="stat"><span class="sub">${label}</span><b>${n} <span class="sub">/ ${max}</span></b><div class="bar"><i class="${pct >= 80 ? 'hot' : ''}" style="width:${pct}%"></i></div>${n >= max ? '<span class="sub err">limit reached: builds paused</span>' : ''}</div>`; };
   $('#stats').innerHTML = `
-    <div class="stat"><span class="sub">Spent / budget</span><b>${money(spent)} <span class="sub">/ ${money(settings.monthlyBudgetUsd)}</span></b><div class="bar"><i class="${pct > 80 ? 'hot' : ''}" style="width:${pct}%"></i></div></div>
-    <div class="stat"><span class="sub">Runs this month</span><b>${mr.length}</b><span class="sub">${mr.filter(r => r.ok).length} ok · ${mr.filter(r => !r.ok).length} failed</span></div>
-    <div class="stat"><span class="sub">Output tokens</span><b>${kfmt(out)}</b><span class="sub">cap ${money(settings.maxBudgetUsdPerRun)} per run</span></div>
+    ${meter('Builds this week', wr.length, settings.weeklyRunLimit)}
+    ${meter('Builds this month', mr.length, settings.monthlyRunLimit)}
+    <div class="stat"><span class="sub">This month</span><b>${mr.filter(r => r.ok).length} ok</b><span class="sub">${mr.filter(r => !r.ok).length} failed</span></div>
     <div class="stat"><span class="sub">Last run</span><b style="font-size:16px">${last ? fmtDate(last.startedAt) : 'never'}</b><span class="sub">${last ? (last.ok ? '✓ ' : '✗ ') + esc(last.slug || last.kind) : ''}</span></div>`;
 
   // apps (unchecked first, newest first)
@@ -262,8 +258,8 @@ function render() {
   $('#runs').innerHTML = [...runs].reverse().slice(0, 50).map(r => `<tr>
       <td>${fmtDate(r.startedAt)}</td><td>${esc(r.kind)}</td><td>${esc(r.slug || '—')}</td>
       <td>${r.ok ? '<span class="pill ok">ok</span>' : `<span class="pill bad" title="${esc(r.error)}">failed</span>`}</td>
-      <td class="num">${money(r.costUsd)}</td><td class="num">${r.turns || 0}</td><td class="num">${kfmt(r.tokens?.out)}</td></tr>`).join('')
-    || '<tr><td colspan="7" class="empty">No runs yet.</td></tr>';
+      <td class="num">${r.endedAt ? Math.round((new Date(r.endedAt) - new Date(r.startedAt)) / 60000) : '—'}</td><td>${esc(r.where || 'pc')}</td></tr>`).join('')
+    || '<tr><td colspan="6" class="empty">No runs yet.</td></tr>';
 
   // settings
   const f = $('#settingsForm');
@@ -285,7 +281,7 @@ document.addEventListener('click', e => {
     const a = S.apps.find(x => x.slug === ch.dataset.change);
     $('#changeName').textContent = a.name; $('#changeForm').dataset.slug = a.slug; $('#changeText').value = '';
     const hist = (a.changeRequests || []).slice(-5).reverse();
-    $('#changeHistory').innerHTML = hist.length ? '<p>Previous requests:</p>' + hist.map(c => `<div>• [${c.status}] ${esc(c.text.slice(0, 140))}</div>`).join('') : '';
+    $('#changeHistory').innerHTML = hist.length ? '<p>Previous requests:</p>' + hist.map(c => `<div>• [${c.status}] ${esc(c.text.slice(0, 140))}${c.status === 'failed' ? ` <span class="err">(${esc((c.error || '').slice(0, 120))})</span>` : ''}</div>`).join('') : '';
     $('#changeDlg').showModal(); return;
   }
   const rt = e.target.closest('[data-retry]'); if (rt) return act('ideas/retry', { id: rt.dataset.retry }, 'Queued again');
@@ -302,16 +298,10 @@ $('#changeDlg').addEventListener('close', () => {
   act('change', { slug: $('#changeForm').dataset.slug, text: $('#changeText').value }, 'Change queued');
 });
 $('#pauseBtn').onclick = () => act('settings', { paused: !S.settings.paused }, S.settings.paused ? 'Resumed' : 'Paused');
-$('#runBtn').onclick = () => act('settings', { runNow: true }, 'The runner will start at its next hourly check');
 $('#settingsForm').onsubmit = e => {
   e.preventDefault();
   const v = n => $('#s-' + n).value;
-  const hours = s => s.split(',').map(x => parseInt(x, 10)).filter(n => n >= 0 && n <= 23);
-  act('settings', {
-    runHours: hours(v('runHours')), blockedHours: hours(v('blockedHours')).slice(0, 2),
-    maxBudgetUsdPerRun: +v('maxBudgetUsdPerRun'), monthlyBudgetUsd: +v('monthlyBudgetUsd'),
-    maxMinutesPerRun: +v('maxMinutesPerRun'), improveEvery: +v('improveEvery'), model: v('model'),
-  }, 'Settings saved');
+  act('settings', { weeklyRunLimit: +v('weeklyRunLimit'), monthlyRunLimit: +v('monthlyRunLimit'), improveEvery: +v('improveEvery') }, 'Settings saved');
 };
 $('#login').onsubmit = async e => {
   e.preventDefault(); $('#loginErr').textContent = '';

@@ -7,7 +7,7 @@
 //   STATE_REPO     optional, default Willy8m/app-factory
 
 const AUTHOR = { name: 'Guillem Barta', email: '97833203+Willy8m@users.noreply.github.com' };
-const SETTINGS_KEYS = ['paused', 'runNow', 'model', 'runHours', 'blockedHours', 'maxBudgetUsdPerRun', 'monthlyBudgetUsd', 'maxMinutesPerRun', 'improveEvery'];
+const SETTINGS_KEYS = ['paused', 'weeklyRunLimit', 'monthlyRunLimit', 'improveEvery'];
 const SESSION_DAYS = 30;
 
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), {
