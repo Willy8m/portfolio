@@ -81,6 +81,16 @@
   .toast.show { opacity: 1; }
   .err { color: var(--bad); }
   details summary { cursor: pointer; }
+  .photos { display:grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; margin-top: 14px; }
+  .photo { position: relative; border-radius: 8px; overflow: hidden; background: var(--surface-alt); border: 1px solid var(--border); }
+  .photo img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
+  .photo .cap { font-size: 12px; padding: 6px 8px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .photo .tools { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; opacity: 0; transition: opacity .15s; }
+  .photo:hover .tools, .photo:focus-within .tools { opacity: 1; }
+  .photo .tools button { padding: 3px 8px; font-size: 12px; background: rgba(16,21,28,.85); color: #eef1f4; }
+  .album-h { font: 600 13px var(--mono); color: var(--muted); margin: 16px 0 0; text-transform: uppercase; letter-spacing: .05em; }
+  .upload-row { display:grid; grid-template-columns: 1fr 2fr auto; gap: 10px; align-items: end; }
+  @media (max-width: 700px) { .upload-row { grid-template-columns: 1fr; } }
   #briefText { min-height: 260px; font: 13.5px/1.5 var(--mono); }
   .ver { display:flex; gap:10px; align-items:flex-start; padding: 10px 0; border-bottom: 1px solid var(--border); }
   .ver:last-child { border-bottom: 0; }
@@ -144,6 +154,19 @@
   <section>
     <h2>Apps <span class="pill" id="appCount">0</span></h2>
     <div class="grid" id="apps"></div>
+  </section>
+
+  <section>
+    <h2>Photos <span class="pill" id="photoCount">0</span></h2>
+    <p class="sub" style="margin-top:-6px">The "Off the clock" gallery on your portfolio. Photos are resized in your browser and their hidden metadata (including GPS location) is removed before upload. New photos go live about a minute after upload.</p>
+    <form id="photoForm" class="upload-row">
+      <div><label for="photoAlbum">Album</label><input id="photoAlbum" list="albumList" maxlength="40" value="Skiing" required><datalist id="albumList"></datalist></div>
+      <div><label for="photoCaption">Caption (optional, applies to all selected)</label><input id="photoCaption" maxlength="300"></div>
+      <div><input id="photoFiles" type="file" accept="image/jpeg,image/png,image/webp,image/heic" multiple hidden>
+        <button class="primary" type="button" id="photoPick">Add photos…</button></div>
+    </form>
+    <div class="sub" id="photoStatus" role="status"></div>
+    <div id="photoList"></div>
   </section>
 
   <section>
@@ -217,7 +240,7 @@ async function api(path, body) {
 }
 
 async function load() {
-  try { S = await api('state'); document.body.classList.remove('locked'); render(); }
+  try { S = await api('state'); document.body.classList.remove('locked'); render(); if (!loadPhotos.done) { loadPhotos.done = true; loadPhotos(); } }
   catch (e) {
     if (e.message === 'unauthorized') { document.body.classList.add('locked'); $('#pw').focus(); return; }
     document.body.classList.remove('locked');
@@ -364,6 +387,65 @@ $('#briefForm').onsubmit = async e => {
   await act('briefs', { title: $('#briefTitle').value, text: $('#briefText').value, note: $('#briefNote').value }, 'Saved as a new version and made active');
   $('#briefDirty').textContent = '';
 };
+// ---------- photos ----------
+let PHOTOS = [];
+const localPreview = {};   // id -> object URL, until the new deploy serves the file
+const DEFAULT_ALBUMS = ['Skiing', 'Cycling', 'Hiking', 'Climbing'];
+async function loadPhotos() {
+  try { PHOTOS = (await api('photos')).photos; renderPhotos(); }
+  catch (e) { $('#photoStatus').textContent = 'Could not load photos: ' + e.message; }
+}
+function renderPhotos() {
+  $('#photoCount').textContent = PHOTOS.length;
+  const albums = [...new Set([...DEFAULT_ALBUMS, ...PHOTOS.map(p => p.album)])];
+  $('#albumList').innerHTML = albums.map(a => `<option value="${esc(a)}">`).join('');
+  const by = albums.map(a => [a, PHOTOS.filter(p => p.album === a)]).filter(([, l]) => l.length);
+  $('#photoList').innerHTML = by.length ? by.map(([a, list]) => `<p class="album-h">${esc(a)} · ${list.length}</p><div class="photos">${list.map(p => `
+    <figure class="photo" style="margin:0"><img src="${localPreview[p.id] || '../' + esc(p.thumb)}" alt="${esc(p.caption)}" loading="lazy">
+      <figcaption class="cap">${esc(p.caption) || '&nbsp;'}</figcaption>
+      <div class="tools"><button data-photo-edit="${esc(p.id)}">Edit</button><button data-photo-del="${esc(p.id)}">Delete</button></div></figure>`).join('')}</div>`).join('')
+    : '<div class="empty">No photos yet. The gallery section stays hidden on the portfolio until you add some.</div>';
+}
+function toJpeg(bmp, maxSide, quality) {
+  const k = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise(res => c.toBlob(b => res({ blob: b, w: c.width, h: c.height }), 'image/jpeg', quality));
+}
+const blobB64 = b => new Promise(res => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.readAsDataURL(b); });
+$('#photoPick').onclick = () => { if ($('#photoForm').reportValidity()) $('#photoFiles').click(); };
+$('#photoFiles').onchange = async () => {
+  const files = [...$('#photoFiles').files]; $('#photoFiles').value = '';
+  const album = $('#photoAlbum').value.trim(), caption = $('#photoCaption').value.trim();
+  let ok = 0;
+  for (const [i, file] of files.entries()) {
+    $('#photoStatus').textContent = `Uploading ${i + 1} of ${files.length}…`;
+    try {
+      const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      const full = await toJpeg(bmp, 2000, 0.84), small = await toJpeg(bmp, 700, 0.8);
+      const r = await api('photos/upload', { album, caption, w: full.w, h: full.h, date: new Date(file.lastModified).toISOString(),
+        full: await blobB64(full.blob), small: await blobB64(small.blob) });
+      localPreview[r.photo.id] = URL.createObjectURL(small.blob);
+      PHOTOS.unshift(r.photo); renderPhotos(); ok++;
+    } catch (e) { toast(`${file.name}: ${e.message.includes('decode') || e.name === 'InvalidStateError' ? 'this browser cannot read that format (HEIC? export as JPEG)' : e.message}`, true); }
+  }
+  $('#photoStatus').textContent = ok ? `Uploaded ${ok} photo${ok > 1 ? 's' : ''}. Live on the portfolio in about a minute.` : '';
+};
+document.addEventListener('click', async e => {
+  const ed = e.target.closest('[data-photo-edit]');
+  if (ed) {
+    const p = PHOTOS.find(x => x.id === ed.dataset.photoEdit);
+    const caption = prompt('Caption', p.caption || ''); if (caption === null) return;
+    const album = prompt('Album', p.album); if (album === null) return;
+    try { await api('photos/update', { id: p.id, caption, album }); Object.assign(p, { caption, album: album.trim() || p.album }); renderPhotos(); toast('Saved'); }
+    catch (err) { toast('Error: ' + err.message, true); }
+  }
+  const del = e.target.closest('[data-photo-del]');
+  if (del && confirm('Delete this photo from the gallery?')) {
+    try { await api('photos/delete', { id: del.dataset.photoDel }); PHOTOS = PHOTOS.filter(x => x.id !== del.dataset.photoDel); renderPhotos(); toast('Deleted'); }
+    catch (err) { toast('Error: ' + err.message, true); }
+  }
+});
 $('#pauseBtn').onclick = () => act('settings', { paused: !S.settings.paused }, S.settings.paused ? 'Resumed' : 'Paused');
 $('#settingsForm').onsubmit = e => {
   e.preventDefault();

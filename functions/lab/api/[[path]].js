@@ -83,6 +83,51 @@ const id = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6
 const str = (v, max) => String(v ?? '').trim().slice(0, max);
 
 // ---------- routes ----------
+// ---------- photo gallery (lives in the portfolio repo itself) ----------
+// One git commit per change (images + gallery.json together) via the Git Data API,
+// so each upload triggers a single Cloudflare deploy.
+const GALLERY = 'assets/gallery';
+function repoApi(env, path, init = {}) {
+  return fetch(`https://api.github.com/repos/${env.PORTFOLIO_REPO || 'Willy8m/portfolio'}/${path}`, {
+    ...init,
+    headers: { authorization: `Bearer ${env.GITHUB_TOKEN}`, accept: 'application/vnd.github+json',
+      'user-agent': 'lab-panel', 'x-github-api-version': '2022-11-28', ...(init.headers || {}) },
+  });
+}
+async function repoJson(env, path, init) {
+  const r = await repoApi(env, path, init);
+  if (!r.ok) throw new Error(`github ${path.split('?')[0]}: ${r.status} ${(await r.text()).slice(0, 200)}`);
+  return r.json();
+}
+async function readGallery(env, ref = 'main') {
+  const r = await repoApi(env, `contents/${GALLERY}/gallery.json?ref=${ref}`);
+  if (r.status === 404) return [];
+  if (!r.ok) throw new Error(`read gallery: ${r.status}`);
+  return decode((await r.json()).content);
+}
+// files: [{ path, base64 }] to add, removePaths: [path] to delete; mutate(gallery) -> gallery
+async function commitGallery(env, { files = [], removePaths = [], mutate, message }) {
+  const blobs = await Promise.all(files.map(f => repoJson(env, 'git/blobs', { method: 'POST', body: JSON.stringify({ content: f.base64, encoding: 'base64' }) })
+    .then(b => ({ path: f.path, sha: b.sha }))));
+  for (let i = 0; i < 4; i++) {
+    const head = (await repoJson(env, 'git/ref/heads/main')).object.sha;
+    const baseTree = (await repoJson(env, `git/commits/${head}`)).tree.sha;
+    const gallery = mutate(await readGallery(env, head));
+    const tree = [
+      ...blobs.map(b => ({ path: b.path, mode: '100644', type: 'blob', sha: b.sha })),
+      ...removePaths.map(p => ({ path: p, mode: '100644', type: 'blob', sha: null })),
+      { path: `${GALLERY}/gallery.json`, mode: '100644', type: 'blob', content: JSON.stringify(gallery, null, 2) + '\n' },
+    ];
+    const t = await repoJson(env, 'git/trees', { method: 'POST', body: JSON.stringify({ base_tree: baseTree, tree }) });
+    const c = await repoJson(env, 'git/commits', { method: 'POST', body: JSON.stringify({ message, tree: t.sha, parents: [head], author: AUTHOR, committer: AUTHOR }) });
+    const r = await repoApi(env, 'git/refs/heads/main', { method: 'PATCH', body: JSON.stringify({ sha: c.sha, force: false }) });
+    if (r.ok) return gallery;
+    if (r.status !== 422) throw new Error(`update ref: ${r.status}`);
+  }
+  throw new Error('gallery: conflict, try again');
+}
+const isB64Jpeg = s => typeof s === 'string' && s.startsWith('/9j/') && s.length < 12e6;
+
 export async function onRequest({ request, env, params }) {
   if (!env.LAB_PASSWORD || env.LAB_PASSWORD.length < 12 || !env.GITHUB_TOKEN) return json({ error: 'panel not configured' }, 503);
   const route = (params.path || []).join('/');
@@ -147,6 +192,29 @@ export async function onRequest({ request, env, params }) {
       const patch = Object.fromEntries(Object.entries(body).filter(([k]) => SETTINGS_KEYS.includes(k)));
       const settings = await update(env, 'settings', s => ({ ...s, ...patch }), `settings ${Object.keys(patch).join(',')}`);
       return json({ ok: true, settings });
+    }
+    if (method === 'GET' && route === 'photos') return json({ photos: await readGallery(env) });
+    if (method === 'POST' && route === 'photos/upload') {
+      if (!isB64Jpeg(body.full) || !isB64Jpeg(body.small)) return json({ error: 'expected two JPEG images' }, 400);
+      const pid = new Date().toISOString().slice(0, 10) + '-' + id();
+      const photo = { id: pid, src: `${GALLERY}/${pid}.jpg`, thumb: `${GALLERY}/${pid}-s.jpg`,
+        w: Math.round(+body.w) || 0, h: Math.round(+body.h) || 0, album: str(body.album, 40) || 'Off the clock',
+        caption: str(body.caption, 300), date: str(body.date, 30) || new Date().toISOString() };
+      await commitGallery(env, { files: [{ path: photo.src, base64: body.full }, { path: photo.thumb, base64: body.small }],
+        mutate: g => [photo, ...g], message: `Gallery: add photo to ${photo.album}` });
+      return json({ ok: true, photo });
+    }
+    if (method === 'POST' && route === 'photos/update') {
+      await commitGallery(env, { mutate: g => g.map(p => p.id === body.id ? { ...p,
+        ...(body.album !== undefined ? { album: str(body.album, 40) || p.album } : {}),
+        ...(body.caption !== undefined ? { caption: str(body.caption, 300) } : {}) } : p), message: 'Gallery: edit photo' });
+      return json({ ok: true });
+    }
+    if (method === 'POST' && route === 'photos/delete') {
+      const g = await readGallery(env); const p = g.find(x => x.id === body.id);
+      if (!p) return json({ error: 'not found' }, 404);
+      await commitGallery(env, { removePaths: [p.src, p.thumb], mutate: list => list.filter(x => x.id !== body.id), message: 'Gallery: remove photo' });
+      return json({ ok: true });
     }
     return json({ error: 'not found' }, 404);
   } catch (e) {

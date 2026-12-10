@@ -181,3 +181,132 @@ revealTargets.forEach((el) => observer.observe(el));
       grid.innerHTML = '<p class="section__intro">The app list could not load right now.</p>';
     });
 })();
+
+// --------------------------------------------------------------------------
+// 7. OFF THE CLOCK: photo tunnel
+// Photos (uploaded from the private /lab panel) are listed in
+// assets/gallery/gallery.json. Each photo sits on one of four arms (up, right,
+// down, left) at some depth; scrolling through the section moves the "camera"
+// forward, so photos grow and slide outward from the vanishing point.
+// --------------------------------------------------------------------------
+(function photoTunnel() {
+  const tunnel = document.getElementById('tunnel');
+  const stage = document.getElementById('tunnelStage');
+  const tabs = document.getElementById('trailTabs');
+  if (!tunnel) return;
+  const header = document.querySelector('.site-header');
+  const syncHeader = () => tunnel.style.setProperty('--header-h', `${header ? header.offsetHeight : 0}px`);
+  syncHeader(); window.addEventListener('resize', syncHeader);
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  let photos = [], current = [], items = [], album = null, drift = 0, last = performance.now(), visible = false, hover = false;
+
+  fetch('assets/gallery/gallery.json', { cache: 'no-cache' })
+    .then((r) => (r.ok ? r.json() : []))
+    .then((list) => {
+      photos = list.filter((p) => p.thumb && p.src);
+      if (!photos.length) return;                 // no photos yet: keep the plain activity tags
+      const albums = [...new Set(photos.map((p) => p.album))];
+      tabs.innerHTML = ['All', ...albums].map((a) => {
+        const n = a === 'All' ? photos.length : photos.filter((p) => p.album === a).length;
+        return `<button class="trail__tab" role="tab" data-album="${esc(a)}">${esc(a)}<small>${n}</small></button>`;
+      }).join('');
+      tabs.addEventListener('click', (e) => { const b = e.target.closest('[data-album]'); if (b) show(b.dataset.album); });
+      tunnel.hidden = false;
+      if (still) tunnel.classList.add('is-static');
+      show('All');
+      new IntersectionObserver(([en]) => { visible = en.isIntersecting; }).observe(tunnel);
+      requestAnimationFrame(frame);
+    })
+    .catch(() => {});
+
+  function show(name) {
+    album = name;
+    tabs.querySelectorAll('[data-album]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.album === name)));
+    current = name === 'All' ? photos : photos.filter((p) => p.album === name);
+    document.getElementById('tunnelAlbum').textContent = name === 'All' ? 'Off the clock' : name;
+    document.getElementById('tunnelCount').textContent = `${current.length} photo${current.length === 1 ? '' : 's'}`;
+    stage.querySelectorAll('.tunnel__photo').forEach((el) => el.remove());
+    // Repeat small albums so the tunnel never looks empty (at least 16 slots).
+    const slots = Math.max(current.length, still ? current.length : 16);
+    items = Array.from({ length: slots }, (_, i) => {
+      const p = current[i % current.length];
+      const el = document.createElement('button');
+      el.className = 'tunnel__photo';
+      el.setAttribute('aria-label', p.caption ? `Open photo: ${p.caption}` : `Open photo ${(i % current.length) + 1}`);
+      if (i >= current.length) el.tabIndex = -1;  // repeats are decoration for keyboard users
+      el.innerHTML = `<img src="${esc(p.thumb)}" alt="${esc(p.caption)}" decoding="async">`;
+      el.addEventListener('click', () => openLightbox(i % current.length));
+      el.addEventListener('mouseenter', () => { hover = true; });
+      el.addEventListener('mouseleave', () => { hover = false; });
+      stage.appendChild(el);
+      const ratio = p.w && p.h ? p.w / p.h : 1.5;
+      return { el, arm: i % 4, slot: Math.floor(i / 4) + (i % 4) * 0.25, ratio };
+    });
+    drift = 0;
+    layout();
+  }
+
+  function layout() {
+    if (still || !items.length) return;
+    const W = stage.clientWidth, H = stage.clientHeight, cx = W / 2, cy = H / 2;
+    const base = Math.min(Math.max(Math.min(W, H) * 0.34, 150), 340);   // photo size when nearest
+    const R = Math.min(W, H) * 0.08;                                   // inner edge distance when nearest... scaled below
+    const reach = Math.min(W / 2, H / 2) * 0.62;                       // how far out the nearest photos sit
+    const depthStep = 1, rows = Math.ceil(items.length / 4), L = rows * depthStep;
+    const rect = tunnel.getBoundingClientRect();
+    const track = tunnel.offsetHeight - H;
+    const p = track > 0 ? Math.min(Math.max(-rect.top / track, 0), 1) : 0;
+    const travel = p * L * 1.5 + drift;
+    const F = 1.1;                                                      // focal length in depth units
+    for (const it of items) {
+      let z = (it.slot - travel) % L; if (z < 0) z += L;                // 0 = nearest, L = farthest
+      const s = F / (F + z * 1.6);
+      const h0 = it.ratio >= 1 ? base / it.ratio : Math.min(base / it.ratio, base * 1.3);
+      const w0 = h0 * it.ratio;
+      const w = w0 * s, hgt = h0 * s, r = R + reach * s;
+      let x, y;
+      if (it.arm === 0) { x = cx - w / 2; y = cy - r - hgt; }
+      else if (it.arm === 1) { x = cx + r; y = cy - hgt / 2; }
+      else if (it.arm === 2) { x = cx - w / 2; y = cy + r; }
+      else { x = cx - r - w; y = cy - hgt / 2; }
+      const fadeIn = Math.min(1, (L - z) / (depthStep * 1.2));          // appear softly in the distance
+      const fadeOut = Math.min(1, z / 0.35);                              // dissolve just before passing the camera
+      it.el.style.width = `${w0}px`; it.el.style.height = `${h0}px`;
+      it.el.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${s})`;
+      it.el.style.opacity = String(Math.max(0, Math.min(fadeIn, fadeOut)));
+      it.el.style.zIndex = String(1000 - Math.round(z * 100));
+      it.el.style.pointerEvents = fadeOut < 0.3 || fadeIn < 0.3 ? 'none' : 'auto';
+    }
+  }
+
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (visible && !hover && !lightbox.open) drift += dt * 0.12;          // slow idle drift keeps it alive
+    if (visible) layout();
+    requestAnimationFrame(frame);
+  }
+  window.addEventListener('resize', layout);
+
+  // ----- lightbox -----
+  const lightbox = document.getElementById('lightbox');
+  const lbImg = document.getElementById('lbImg');
+  let idx = 0;
+  function openLightbox(i) { idx = i; paint(); if (!lightbox.open) lightbox.showModal(); }
+  function paint() {
+    const p = current[idx];
+    lbImg.src = p.src; lbImg.alt = p.caption || '';
+    document.getElementById('lbCaption').textContent = p.caption || '';
+    const d = p.date ? new Date(p.date).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) : '';
+    document.getElementById('lbMeta').textContent = [p.album, d, `${idx + 1} / ${current.length}`].filter(Boolean).join(' · ');
+  }
+  const step = (d) => { idx = (idx + d + current.length) % current.length; paint(); };
+  document.getElementById('lbPrev').onclick = () => step(-1);
+  document.getElementById('lbNext').onclick = () => step(1);
+  document.getElementById('lbClose').onclick = () => lightbox.close();
+  lightbox.addEventListener('click', (e) => { if (e.target === lightbox) lightbox.close(); });
+  lightbox.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') step(-1); if (e.key === 'ArrowRight') step(1); });
+  let x0 = null;
+  lightbox.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
+  lightbox.addEventListener('touchend', (e) => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 40) step(dx < 0 ? 1 : -1); x0 = null; });
+})();
