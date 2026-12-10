@@ -120,3 +120,35 @@ const observer = new IntersectionObserver(
 );
 
 revealTargets.forEach((el) => observer.observe(el));
+
+// --------------------------------------------------------------------------
+// 6. LAB: apps published by the autonomous app factory
+// The list lives at apps.guillembarta.com/apps.json and grows on its own;
+// we show the newest few here, so this section never needs a redeploy.
+// --------------------------------------------------------------------------
+(function loadLab() {
+  const grid = document.getElementById('labGrid');
+  const all = document.getElementById('labAll');
+  if (!grid) return;
+  const SHOW = 6;
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const month = (iso) => iso ? new Date(iso).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) : '';
+
+  fetch('https://apps.guillembarta.com/apps.json', { cache: 'no-cache' })
+    .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+    .then((apps) => {
+      if (!apps.length) { grid.innerHTML = '<p class="section__intro">The first app is on its way.</p>'; return; }
+      grid.innerHTML = apps.slice(0, SHOW).map((a) => `
+        <article class="work-card">
+          <div class="work-card__meta">Built autonomously · ${esc(month(a.createdAt))}</div>
+          <h3>${esc(a.name)}</h3>
+          <p>${esc(a.description)}</p>
+          <ul class="tag-list tag-list--small">${(a.tags || []).slice(0, 3).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+          <a href="https://apps.guillembarta.com/${encodeURIComponent(a.slug)}/" class="work-card__link" target="_blank" rel="noopener">Open the app →</a>
+        </article>`).join('');
+      if (all) all.textContent = apps.length > SHOW ? `See all ${apps.length} apps →` : 'Open the app gallery →';
+    })
+    .catch(() => {
+      grid.innerHTML = '<p class="section__intro">The app list could not load right now.</p>';
+    });
+})();
