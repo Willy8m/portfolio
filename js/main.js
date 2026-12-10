@@ -140,6 +140,7 @@ revealTargets.forEach((el) => observer.observe(el));
       if (!apps.length) { grid.innerHTML = '<p class="section__intro">The first app is on its way.</p>'; return; }
       grid.innerHTML = apps.slice(0, SHOW).map((a) => `
         <article class="work-card">
+          ${a.thumb ? `<a class="work-card__thumb" href="https://apps.guillembarta.com/${encodeURIComponent(a.slug)}/" target="_blank" rel="noopener" tabindex="-1" aria-hidden="true"><img src="https://apps.guillembarta.com/${esc(a.thumb)}" alt="" loading="lazy" onerror="this.parentNode.remove()"></a>` : ''}
           <div class="work-card__meta">Built autonomously · ${esc(month(a.createdAt))}</div>
           <h3>${esc(a.name)}</h3>
           <p>${esc(a.description)}</p>

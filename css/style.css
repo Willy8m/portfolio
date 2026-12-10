@@ -405,6 +405,12 @@ h3 { font-size: 1.25rem; }
   transition: border-color var(--transition), transform var(--transition);
 }
 .work-card:hover { border-color: var(--accent); transform: translateY(-4px); }
+.work-card__thumb {
+  display: block; margin: -28px -28px 20px; aspect-ratio: 16 / 10; overflow: hidden;
+  border-radius: var(--radius) var(--radius) 0 0; border-bottom: 1px solid var(--border); background: var(--surface-alt);
+}
+.work-card__thumb img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; transition: transform 400ms ease; }
+.work-card:hover .work-card__thumb img { transform: scale(1.03); }
 .work-card__meta { font-family: var(--font-mono); font-size: 0.75rem; color: var(--text-muted); margin-bottom: 10px; }
 .work-card h3 { margin-bottom: 10px; }
 .work-card p { color: var(--text-muted); font-size: 0.95rem; flex-grow: 1; }

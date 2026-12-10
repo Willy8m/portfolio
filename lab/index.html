@@ -52,6 +52,8 @@
   .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
   .card { background: var(--surface-alt); border:1px solid var(--border); border-radius: 8px; padding: 14px; display:flex; flex-direction:column; gap:8px; }
   .card.unchecked { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent-soft); }
+  .card .thumb { margin: -14px -14px 2px; aspect-ratio: 16 / 10; overflow: hidden; border-radius: 8px 8px 0 0; background: var(--border); }
+  .card .thumb img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
   .card h3 { margin:0; font: 600 16px var(--body); }
   .card h3 a { color: var(--text); text-decoration: none; }
   .card h3 a:hover { color: var(--accent); }
@@ -253,6 +255,7 @@ function render() {
   $('#apps').innerHTML = sorted.length ? sorted.map(a => {
     const q = (a.changeRequests || []).filter(c => c.status === 'queued').length;
     return `<article class="card ${a.status === 'unchecked' ? 'unchecked' : ''}">
+      <a class="thumb" href="${esc(a.url)}" target="_blank" rel="noopener" data-open="${esc(a.slug)}" tabindex="-1" aria-hidden="true"><img src="${esc(a.url)}thumb.jpg?v=${encodeURIComponent(a.updatedAt)}" alt="" loading="lazy" onerror="this.parentNode.remove()"></a>
       <div class="row" style="justify-content:space-between">
         <span class="pill ${a.status === 'unchecked' ? 'warn' : 'ok'}">${a.status === 'unchecked' ? (a.version > 1 ? 'update unchecked' : 'new · unchecked') : 'checked'}</span>
         <span class="meta">v${a.version} · ${a.origin}${a.briefId ? ' · brief ' + esc(a.briefId) : ''}</span>
