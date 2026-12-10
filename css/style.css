@@ -247,31 +247,50 @@ h3 { font-size: 1.25rem; }
 .hero {
   position: relative;
   padding-top: 120px;
-  padding-bottom: 160px;
+  padding-bottom: clamp(150px, 17vw, 250px);
   overflow: hidden;
 }
 
 .hero__ridge {
   position: absolute;
-  inset: 0;
-  bottom: -1px;
+  left: 0; right: 0; bottom: -1px;
+  height: clamp(170px, 22vw, 320px);
+  color: var(--accent);            /* feeds the alpenglow gradient (currentColor) */
+  pointer-events: none;
 }
 
-.ridge-svg { width: 100%; height: 100%; display: block; }
+.ridge-svg { width: 100%; height: 100%; display: block; overflow: visible; }
 
-.ridge-fill {
-  fill: var(--surface);
-  opacity: 0.6;
-}
+/* Depth: farther ranges are fainter; the nearest one is the page colour, so it
+   flows seamlessly into the next section. JS adds a gentle parallax (--ridge-shift). */
+.ridge-layer { will-change: transform; }
+.ridge-layer--far { fill: var(--text); fill-opacity: 0.045; transform: translate3d(0, calc(var(--ridge-shift, 0px) * 0.45), 0); }
+.ridge-layer--mid { fill: var(--text); fill-opacity: 0.075; transform: translate3d(0, calc(var(--ridge-shift, 0px) * 0.22), 0); }
+.ridge-fill { fill: var(--bg); }
 
 .ridge-path {
   fill: none;
   stroke: var(--accent);
-  stroke-width: 2.5;
+  stroke-width: 3;
   stroke-linecap: round;
   stroke-linejoin: round;
-  /* stroke-dasharray/offset values are set inline by JS once it knows the
-     path's real length — see main.js */
+  stroke-dasharray: 1;            /* pathLength="1": offset 1 = hidden, 0 = fully drawn */
+  stroke-dashoffset: 1;
+  filter: drop-shadow(0 0 6px var(--accent-soft));
+}
+.ridge-path.is-intro { transition: stroke-dashoffset 1.4s cubic-bezier(.22,.8,.3,1); }
+
+.ridge-hiker {
+  fill: var(--accent);
+  opacity: 0;
+  transition: opacity 300ms ease;
+  filter: drop-shadow(0 0 6px var(--accent));
+}
+.ridge-hiker.is-on { opacity: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ridge-layer { transform: none !important; }
+  .ridge-path.is-intro { transition: none; }
 }
 
 .hero__content { position: relative; z-index: 1; max-width: 780px; }

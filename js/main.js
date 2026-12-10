@@ -67,13 +67,24 @@ navLinks.querySelectorAll('a').forEach((link) => {
 // --------------------------------------------------------------------------
 const scrollProgress = document.getElementById('scrollProgress');
 const ridgePath = document.getElementById('ridgePath');
+const ridgeHiker = document.getElementById('ridgeHiker');
+const heroRidge = document.querySelector('.hero__ridge');
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-// getTotalLength() asks the browser "how many pixels long is this squiggly
-// line, if you straightened it out?" We need that number to set up the
-// dash-based reveal trick.
-const ridgeLength = ridgePath.getTotalLength();
-ridgePath.style.strokeDasharray = ridgeLength;
-ridgePath.style.strokeDashoffset = ridgeLength; // fully hidden at first
+// The ridge path has pathLength="1", so its dash offset runs from 1 (hidden) to
+// 0 (fully drawn). A short intro draws the first stretch on load; scrolling
+// through the hero draws the rest, with a glowing "hiker" dot at the tip.
+const RIDGE_INTRO = 0.22;
+const ridgeTotal = ridgePath.getTotalLength();
+let ridgeIntroDone = reduceMotion;
+
+function drawRidge(progress) {
+  ridgePath.style.strokeDashoffset = String(1 - progress);
+  const p = ridgePath.getPointAtLength(progress * ridgeTotal);
+  ridgeHiker.setAttribute('cx', p.x);
+  ridgeHiker.setAttribute('cy', p.y);
+  ridgeHiker.classList.toggle('is-on', progress > 0.01 && progress < 0.995);
+}
 
 function updateScrollEffects() {
   const scrollTop = window.scrollY;
@@ -83,17 +94,34 @@ function updateScrollEffects() {
   // Update the top progress bar's width
   scrollProgress.style.width = `${scrollPercent * 100}%`;
 
-  // Reveal the ridge line a bit faster than full-page scroll, so it's
-  // fully drawn by the time you've scrolled past the hero section (roughly
-  // the first ~60% of one screen height).
-  const heroScrollWindow = window.innerHeight * 0.6;
-  const ridgeProgress = Math.min(scrollTop / heroScrollWindow, 1);
-  ridgePath.style.strokeDashoffset = ridgeLength * (1 - ridgeProgress);
+  if (reduceMotion) return;
+  // Gentle parallax while the hero is on screen: far ranges lag behind.
+  if (scrollTop < window.innerHeight * 1.5) heroRidge.style.setProperty('--ridge-shift', `${scrollTop * 0.35}px`);
+  // Fully drawn by the time you've scrolled ~70% of a screen.
+  if (ridgeIntroDone) drawRidge(RIDGE_INTRO + (1 - RIDGE_INTRO) * Math.min(scrollTop / (window.innerHeight * 0.7), 1));
 }
 
-// 'scroll' fires very frequently, so listen with { passive: true } —
-// tells the browser we won't block scrolling, which keeps things smooth.
 window.addEventListener('scroll', updateScrollEffects, { passive: true });
+
+if (reduceMotion) {
+  drawRidge(1);
+} else {
+  // Intro: animate from hidden to the first stretch, then hand over to scrolling.
+  ridgePath.classList.add('is-intro');
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const target = RIDGE_INTRO + (1 - RIDGE_INTRO) * Math.min(window.scrollY / (window.innerHeight * 0.7), 1);
+    ridgePath.style.strokeDashoffset = String(1 - target);
+    const start = performance.now();
+    (function followTip(now) {   // keep the hiker on the animated tip during the intro
+      const len = 1 - parseFloat(getComputedStyle(ridgePath).strokeDashoffset);
+      const p = ridgePath.getPointAtLength(Math.max(0, len) * ridgeTotal);
+      ridgeHiker.setAttribute('cx', p.x); ridgeHiker.setAttribute('cy', p.y);
+      ridgeHiker.classList.toggle('is-on', len > 0.01 && len < 0.995);
+      if (now - start < 1500) requestAnimationFrame(followTip);
+      else { ridgePath.classList.remove('is-intro'); ridgeIntroDone = true; updateScrollEffects(); }
+    })(start);
+  }));
+}
 updateScrollEffects(); // run once immediately, in case the page loads pre-scrolled
 
 // --------------------------------------------------------------------------
