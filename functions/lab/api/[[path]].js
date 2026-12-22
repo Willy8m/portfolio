@@ -5,6 +5,10 @@
 //   GITHUB_TOKEN   secret: fine-grained PAT, Contents read/write on STATE_REPO only
 //   LAB_PASSWORD   secret: the panel password (min 12 chars)
 //   STATE_REPO     optional, default Willy8m/app-factory
+//   METRICS        D1 binding with the app usage counts (see functions/api/hit.js)
+//   STATS_TOKEN    secret: lets the factory read GET /lab/api/stats with "Authorization: Bearer <token>"
+
+import { ensureSchema } from '../../api/hit.js';
 
 const AUTHOR = { name: 'Guillem Barta', email: '97833203+Willy8m@users.noreply.github.com' };
 const SETTINGS_KEYS = ['paused', 'weeklyRunLimit', 'monthlyRunLimit', 'improveEvery'];
@@ -126,6 +130,46 @@ async function commitGallery(env, { files = [], removePaths = [], mutate, messag
   }
   throw new Error('gallery: conflict, try again');
 }
+// ---------- growth: usage stats (D1) + launch queue + settings ----------
+export const GROWTH_DEFAULTS = { analytics: false, launchKit: true, validateIdeas: true, focusOnWinners: true, digestEveryDays: 7,
+  reviewAfterDays: 14, minWeeklyVisits: 20, promisingWeeklyVisits: 100, minReturnRate: 0.1 };
+const GROWTH_NUM = { digestEveryDays: [1, 60], reviewAfterDays: [1, 365], minWeeklyVisits: [0, 1e6], promisingWeeklyVisits: [0, 1e6], minReturnRate: [0, 1] };
+export function cleanGrowth(b, prev = {}) {
+  const g = { ...GROWTH_DEFAULTS, ...prev };
+  for (const k of ['analytics', 'launchKit', 'validateIdeas', 'focusOnWinners']) if (k in b) g[k] = !!b[k];
+  for (const [k, [lo, hi]] of Object.entries(GROWTH_NUM)) if (k in b && Number.isFinite(+b[k])) g[k] = Math.min(hi, Math.max(lo, +b[k]));
+  return Object.fromEntries(Object.keys(GROWTH_DEFAULTS).map(k => [k, g[k]]));
+}
+// Same rules as the factory (app-factory/cloud/growth.mjs verdictFor).
+export function verdict(app, m, g, now = Date.now()) {
+  if ((now - new Date(app.createdAt)) / 864e5 < g.reviewAfterDays) return 'new';
+  if (!m) return 'no-data';
+  const rr = m.new > 0 ? m.return / m.new : 0;
+  if (m.view < g.minWeeklyVisits) return 'cold';
+  if (m.view >= g.promisingWeeklyVisits || rr >= g.minReturnRate * 2) return 'promising';
+  return rr >= g.minReturnRate || m.core > 0 ? 'steady' : 'cold';
+}
+// Totals for the last `days` days, the `days` before that, a 28-day view series and top referrers.
+export async function usageStats(db, days = 7, now = new Date()) {
+  await ensureSchema(db);
+  const d = n => new Date(now - n * 864e5).toISOString().slice(0, 10);
+  const from = d(days - 1), prevFrom = d(2 * days - 1), seriesFrom = d(27);
+  const [cur, prev, series, refs] = (await db.batch([
+    db.prepare('SELECT slug, event, SUM(n) AS n FROM daily WHERE day >= ?1 GROUP BY slug, event').bind(from),
+    db.prepare("SELECT slug, SUM(n) AS n FROM daily WHERE event = 'view' AND day >= ?1 AND day < ?2 GROUP BY slug").bind(prevFrom, from),
+    db.prepare("SELECT day, slug, n FROM daily WHERE event = 'view' AND day >= ?1").bind(seriesFrom),
+    db.prepare('SELECT slug, host, SUM(n) AS n FROM refs WHERE day >= ?1 GROUP BY slug, host ORDER BY n DESC').bind(from),
+  ])).map(r => r.results || []);
+  const apps = {};
+  const get = slug => (apps[slug] ??= { view: 0, new: 0, return: 0, core: 0, prevView: 0, refs: [], series: Array(28).fill(0) });
+  for (const r of cur) get(r.slug)[r.event] = Number(r.n);
+  for (const r of prev) get(r.slug).prevView = Number(r.n);
+  for (const r of series) { const i = 27 - Math.round((new Date(d(0)) - new Date(r.day)) / 864e5); if (i >= 0 && i < 28) get(r.slug).series[i] += Number(r.n); }
+  for (const r of refs) { const a = get(r.slug); if (a.refs.length < 5) a.refs.push({ host: r.host, n: Number(r.n) }); }
+  return { from, to: d(0), days, apps };
+}
+async function readOr(env, name, fallback) { try { return (await read(env, name)).data; } catch { return fallback; } }
+
 const isB64Jpeg = s => typeof s === 'string' && s.startsWith('/9j/') && s.length < 12e6;
 
 export async function onRequest({ request, env, params }) {
@@ -139,6 +183,14 @@ export async function onRequest({ request, env, params }) {
     const ok = sameBytes(await sha256(String(body.password ?? '')), await sha256(env.LAB_PASSWORD));
     if (!ok) { await new Promise(r => setTimeout(r, 1500)); return json({ error: 'wrong password' }, 401); }
     return json({ ok: true }, 200, { 'set-cookie': cookie(await makeSession(env), SESSION_DAYS * 86400) });
+  }
+  // Machine access for the factory's digest: aggregated counts only, behind a bearer token.
+  if (method === 'GET' && route === 'stats') {
+    const tok = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+    if (!env.STATS_TOKEN || env.STATS_TOKEN.length < 20 || !sameBytes(await sha256(tok), await sha256(env.STATS_TOKEN))) return json({ error: 'unauthorized' }, 401);
+    if (!env.METRICS) return json({ error: 'metrics database not bound' }, 503);
+    const days = Math.min(90, Math.max(1, parseInt(new URL(request.url).searchParams.get('days'), 10) || 7));
+    try { return json(await usageStats(env.METRICS, days)); } catch (e) { return json({ error: String(e.message || e) }, 502); }
   }
   if (method === 'POST' && route === 'logout') return json({ ok: true }, 200, { 'set-cookie': cookie('', 0) });
   if (!(await validSession(request, env))) return json({ error: 'unauthorized' }, 401);
@@ -208,6 +260,29 @@ export async function onRequest({ request, env, params }) {
       const patch = Object.fromEntries(Object.entries(body).filter(([k]) => SETTINGS_KEYS.includes(k)));
       const settings = await update(env, 'settings', s => ({ ...s, ...patch }), `settings ${Object.keys(patch).join(',')}`);
       return json({ ok: true, settings });
+    }
+    if (method === 'GET' && route === 'growth') {
+      const [settings, apps, launch, digest] = await Promise.all([read(env, 'settings').then(r => r.data), read(env, 'apps').then(r => r.data),
+        readOr(env, 'launch', []), readOr(env, 'digest', { latest: null })]);
+      const g = cleanGrowth(settings.growth || {});
+      let usage = null, usageError = env.METRICS ? null : 'The METRICS D1 database is not bound to this Pages project yet.';
+      if (env.METRICS) try { usage = await usageStats(env.METRICS, 7); } catch (e) { usageError = String(e.message || e); }
+      const verdicts = Object.fromEntries(apps.map(a => [a.slug, verdict(a, usage?.apps[a.slug], g)]));
+      return json({ growth: g, usage, usageError, verdicts, launch: launch.slice(0, 60), digest: digest.latest || null });
+    }
+    if (method === 'POST' && route === 'growth/settings') {
+      const settings = await update(env, 'settings', s => ({ ...s, growth: cleanGrowth(body, s.growth || {}) }), 'growth settings');
+      return json({ ok: true, growth: settings.growth });
+    }
+    if (method === 'POST' && route === 'launch/update') {
+      const status = ['posted', 'rejected', 'draft'].includes(body.status) ? body.status : null;
+      if (!status) return json({ error: 'bad status' }, 400);
+      const url = str(body.postedUrl, 500);
+      let found = false;
+      await update(env, 'launch', l => l.map(k => k.id !== body.kitId ? k : { ...k, posts: k.posts.map(p => p.id !== body.postId ? p
+        : (found = true, { ...p, status, decidedAt: new Date().toISOString(), ...(url && /^https?:\/\//.test(url) ? { postedUrl: url } : {}) })) }),
+        `launch ${status} ${String(body.kitId).slice(0, 40)}`);
+      return found ? json({ ok: true }) : json({ error: 'post not found' }, 404);
     }
     if (method === 'GET' && route === 'photos') return json({ photos: await readGallery(env) });
     if (method === 'POST' && route === 'photos/upload') {

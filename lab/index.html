@@ -100,6 +100,19 @@
   .chips a:hover { border-color: var(--accent); color: var(--accent); }
   .brief-grid { display:grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 18px; }
   @media (max-width: 800px) { .brief-grid { grid-template-columns: 1fr; } }
+  .spark { display:inline-flex; align-items:flex-end; gap:1px; height:20px; vertical-align: middle; }
+  .spark i { width:3px; min-height:1px; background: var(--teal); border-radius: 1px; opacity:.85; }
+  .delta { font: 12px var(--mono); }
+  .delta.up { color: var(--ok); } .delta.down { color: var(--bad); }
+  .refs { font: 12px var(--mono); color: var(--muted); }
+  .kit { border:1px solid var(--border); border-radius: 8px; padding: 12px; margin-top: 10px; background: var(--surface-alt); }
+  .post { border-top: 1px dashed var(--border); padding-top: 10px; margin-top: 10px; }
+  .post pre { white-space: pre-wrap; font: 13.5px/1.5 var(--body); margin: 6px 0; max-height: 14em; overflow: auto; }
+  .digest { white-space: pre-line; font-size: 14px; margin: 0; }
+  .notice { border:1px solid var(--accent); background: var(--accent-soft); border-radius: 8px; padding: 10px 12px; font-size: 13.5px; margin-bottom: 12px; }
+  .notice ol { margin: 6px 0 0; padding-left: 20px; }
+  .check-row { display:flex; gap:8px; align-items:flex-start; margin-top: 12px; color: var(--text); font-size: 14px; }
+  .check-row input { width:auto; margin-top: 3px; }
   #login { max-width: 360px; margin: 12vh auto; }
   #login h1 { margin-bottom: 18px; }
   body.locked #app, body:not(.locked) #login { display: none; }
@@ -154,6 +167,40 @@
   <section>
     <h2>Apps <span class="pill" id="appCount">0</span></h2>
     <div class="grid" id="apps"></div>
+  </section>
+
+  <section id="growthSec">
+    <h2>Growth <span class="pill" id="growthPill">…</span></h2>
+    <p class="sub" style="margin-top:-6px">How many people use each app, where they come from and what to promote. Counts are daily totals in Cloudflare D1. No cookies, IPs or visitor ids, and nothing goes to git.</p>
+    <div id="growthNotice"></div>
+    <div class="stats" id="growthStats"></div>
+    <div id="growthDigest"></div>
+    <h2 style="margin-top:20px;font-size:16px">Apps by usage <span class="sub" id="growthWindow"></span></h2>
+    <div class="scroll"><table>
+      <thead><tr><th>App</th><th>Verdict</th><th class="num">Visits 7d</th><th class="num">vs prev</th><th class="num">Return</th><th class="num">Core</th><th>Sources</th><th>28 days</th></tr></thead>
+      <tbody id="growthApps"></tbody>
+    </table></div>
+    <button type="button" id="growthMore" style="margin-top:8px" hidden>Show all</button>
+    <h2 style="margin-top:20px;font-size:16px">Launch queue <span class="pill" id="launchCount">0</span> <button type="button" id="launchShowAll" style="margin-left:auto;font:13px var(--body)">Show handled</button></h2>
+    <p class="sub" style="margin-top:-6px">Posts the factory drafted for each build. Nothing is posted for you: <b>Copy &amp; open</b> copies the text and opens the site's submit page.</p>
+    <div id="launch"></div>
+    <details style="margin-top:18px">
+      <summary class="sub">Growth settings</summary>
+      <form id="growthForm">
+        <label class="check-row"><input type="checkbox" name="analytics"> Count usage on all apps (the shared counter; off = it does nothing)</label>
+        <label class="check-row"><input type="checkbox" name="launchKit"> Draft launch posts with every build</label>
+        <label class="check-row"><input type="checkbox" name="validateIdeas"> Validate new ideas (audience, hypothesis, evidence)</label>
+        <label class="check-row"><input type="checkbox" name="focusOnWinners"> Improvement runs go to promising apps and skip cold ones</label>
+        <div class="form-grid">
+          <div><label for="g-digestEveryDays">Digest every (days)</label><input id="g-digestEveryDays" name="digestEveryDays" type="number" min="1" max="60"></div>
+          <div><label for="g-reviewAfterDays">Judge apps after (days live)</label><input id="g-reviewAfterDays" name="reviewAfterDays" type="number" min="1" max="365"></div>
+          <div><label for="g-minWeeklyVisits">Cold below (visits / week)</label><input id="g-minWeeklyVisits" name="minWeeklyVisits" type="number" min="0"></div>
+          <div><label for="g-promisingWeeklyVisits">Promising from (visits / week)</label><input id="g-promisingWeeklyVisits" name="promisingWeeklyVisits" type="number" min="0"></div>
+          <div><label for="g-minReturnRate">Minimum return rate (0.1 = 10%)</label><input id="g-minReturnRate" name="minReturnRate" type="number" min="0" max="1" step="0.01"></div>
+        </div>
+        <div class="row" style="margin-top:14px"><button class="primary" type="submit">Save growth settings</button></div>
+      </form>
+    </details>
   </section>
 
   <section>
@@ -233,7 +280,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&l
 const fmtDate = iso => iso ? new Date(iso).toLocaleString(undefined, { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' }) : '—';
 const money = n => '$' + (n || 0).toFixed(2);
 const kfmt = n => n >= 1e6 ? (n/1e6).toFixed(1)+'M' : n >= 1e3 ? Math.round(n/1e3)+'k' : String(n || 0);
-let S = null;
+let S = null, G = null, launchAll = false, growthAll = false;
 
 function toast(msg, bad) { const t = $('#toast'); t.textContent = msg; t.className = 'toast show' + (bad ? ' err' : ''); clearTimeout(toast.t); toast.t = setTimeout(() => t.className = 'toast', 2600); }
 
@@ -246,7 +293,9 @@ async function api(path, body) {
 }
 
 async function load() {
-  try { S = await api('state'); document.body.classList.remove('locked'); render(); if (!loadPhotos.done) { loadPhotos.done = true; loadPhotos(); } }
+  try { [S, G] = await Promise.all([api('state'), api('growth').catch(e => (e.message === 'unauthorized' ? Promise.reject(e) : { error: e.message }))]);
+    if (G.error) { $('#growthNotice').innerHTML = `<div class="notice">Could not load growth data: ${esc(G.error)}</div>`; G = null; }
+    document.body.classList.remove('locked'); render(); if (!loadPhotos.done) { loadPhotos.done = true; loadPhotos(); } }
   catch (e) {
     if (e.message === 'unauthorized') { document.body.classList.add('locked'); $('#pw').focus(); return; }
     document.body.classList.remove('locked');
@@ -292,6 +341,7 @@ function render() {
       <h3><a href="${esc(a.url)}" target="_blank" rel="noopener" data-open="${esc(a.slug)}">${esc(a.name)} ↗</a></h3>
       <p>${esc(a.description)}</p>
       ${a.status === 'unchecked' && a.version > 1 ? `<div class="meta">What changed: ${esc(a.lastChange)}</div>` : ''}
+      ${G?.usage ? `<div class="meta">${G.usage.apps[a.slug]?.view || 0} visits / 7 days · ${VERDICT[G.verdicts[a.slug]]?.[0] || ''}</div>` : ''}
       <div class="meta">updated ${fmtDate(a.updatedAt)}${q ? ` · ${q} change${q > 1 ? 's' : ''} queued` : ''}</div>
       <div class="actions">
         <a class="btn" href="${esc(a.url)}" target="_blank" rel="noopener" data-open="${esc(a.slug)}">Open</a>
@@ -321,6 +371,7 @@ function render() {
 
   renderBriefs();
   renderSuggestions();
+  renderGrowth();
 
   // settings
   const f = $('#settingsForm');
@@ -328,6 +379,107 @@ function render() {
     el.value = Array.isArray(settings[el.name]) ? settings[el.name].join(', ') : settings[el.name];
   }
 }
+
+// ---------- growth ----------
+const VERDICT = { promising: ['promising', 'ok'], steady: ['steady', ''], cold: ['cold', 'bad'], new: ['too new', ''], 'no-data': ['no data', ''] };
+const CHANNEL = { reddit: 'Reddit', hackernews: 'Hacker News', producthunt: 'Product Hunt', x: 'X', bluesky: 'Bluesky', mastodon: 'Mastodon', other: 'Other' };
+function composeUrl(p, appUrl) {
+  const e = encodeURIComponent, text = p.body || p.title || '';
+  if (p.channel === 'reddit') { const sub = (p.where.match(/r\/([A-Za-z0-9_]+)/) || [])[1];
+    return sub ? `https://www.reddit.com/r/${sub}/submit?title=${e(p.title)}&url=${e(appUrl)}` : 'https://www.reddit.com/submit'; }
+  if (p.channel === 'hackernews') return `https://news.ycombinator.com/submitlink?u=${e(appUrl)}&t=${e(p.title)}`;
+  if (p.channel === 'x') return `https://x.com/intent/post?text=${e(text.slice(0, 280))}`;
+  if (p.channel === 'bluesky') return `https://bsky.app/intent/compose?text=${e(text.slice(0, 300))}`;
+  if (p.channel === 'producthunt') return 'https://www.producthunt.com/posts/new';
+  return null;
+}
+function renderGrowth() {
+  if (!G) { $('#growthPill').textContent = 'unavailable'; return; }
+  const g = G.growth, u = G.usage, apps = S.apps;
+  $('#growthPill').textContent = g.analytics ? 'counting' : 'counter off';
+  $('#growthPill').className = 'pill ' + (g.analytics ? 'ok' : 'warn');
+  const steps = [];
+  if (G.usageError) steps.push('Create a D1 database (Cloudflare dashboard → Storage &amp; Databases → D1 → Create, any name) and bind it to this Pages project as <code>METRICS</code> (Settings → Bindings → D1 database), then redeploy.');
+  if (!g.analytics) steps.push('Switch on <b>Count usage on all apps</b> in Growth settings below. The next factory run turns the counter on in every app.');
+  $('#growthNotice').innerHTML = steps.length ? `<div class="notice"><b>To start counting:</b><ol>${steps.map(x => `<li>${x}</li>`).join('')}</ol>
+    <div class="sub" style="margin-top:6px">For the weekly digest, also set a <code>STATS_TOKEN</code> secret here and the same value as <code>FACTORY_STATS_TOKEN</code> in the Claude cloud environment, and allow guillembarta.com in its network settings.</div></div>` : '';
+  const per = u?.apps || {};
+  const sum = k => Object.values(per).reduce((n, m) => n + (m[k] || 0), 0);
+  const views = sum('view'), prev = sum('prevView'), nw = sum('new'), ret = sum('return');
+  const hosts = {}; Object.values(per).forEach(m => m.refs.forEach(r => { hosts[r.host] = (hosts[r.host] || 0) + r.n; }));
+  const topHost = Object.entries(hosts).sort((a, b) => b[1] - a[1])[0];
+  const delta = (a, b) => b ? `<span class="delta ${a >= b ? 'up' : 'down'}">${a >= b ? '+' : ''}${Math.round((a - b) / b * 100)}%</span>` : (a ? '<span class="delta up">new</span>' : '');
+  const counts = Object.values(G.verdicts).reduce((o, v) => (o[v] = (o[v] || 0) + 1, o), {});
+  $('#growthStats').innerHTML = u ? `
+    <div class="stat"><span class="sub">Visits, last 7 days</span><b>${views}</b>${delta(views, prev)}</div>
+    <div class="stat"><span class="sub">Come back another day</span><b>${nw ? Math.round(ret / nw * 100) + '%' : '—'}</b><span class="sub">${ret} return · ${nw} first visits</span></div>
+    <div class="stat"><span class="sub">Top source</span><b style="font-size:16px">${topHost ? esc(topHost[0]) : '—'}</b><span class="sub">${topHost ? topHost[1] + ' visits' : 'direct or unknown'}</span></div>
+    <div class="stat"><span class="sub">Verdicts</span><b style="font-size:16px">${counts.promising || 0} promising</b><span class="sub">${counts.steady || 0} steady · ${counts.cold || 0} cold · ${(counts.new || 0) + (counts['no-data'] || 0)} too new / no data</span></div>` : '';
+  const dg = G.digest;
+  $('#growthDigest').innerHTML = dg ? `<details style="margin-top:12px"><summary class="sub">Last digest · ${fmtDate(dg.generatedAt)}</summary><p class="digest" style="margin-top:8px"><b>${esc(dg.headline)}</b>\n${esc((dg.lines || []).join('\n'))}</p></details>` : '';
+  $('#growthWindow').textContent = u ? `${u.from} → ${u.to}` : '';
+  const rows = [...apps].sort((a, b) => (per[b.slug]?.view || 0) - (per[a.slug]?.view || 0) || b.createdAt.localeCompare(a.createdAt));
+  const ROWS = 12;
+  $('#growthMore').hidden = rows.length <= ROWS;
+  $('#growthMore').textContent = growthAll ? 'Show fewer' : `Show all ${rows.length} apps`;
+  $('#growthApps').innerHTML = (growthAll ? rows : rows.slice(0, ROWS)).map(a => {
+    const m = per[a.slug], [vl, vc] = VERDICT[G.verdicts[a.slug]] || VERDICT['no-data'];
+    const max = Math.max(1, ...(m?.series || [0]));
+    return `<tr><td><a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.name)}</a>${a.concept?.hypothesis ? `<div class="sub" title="${esc(a.concept.evidence || '')}">${esc(a.concept.hypothesis)}</div>` : ''}</td>
+      <td><span class="pill ${vc}">${vl}</span></td><td class="num">${m?.view || 0}</td><td class="num">${m ? delta(m.view, m.prevView) : ''}</td>
+      <td class="num">${m?.new ? Math.round(m.return / m.new * 100) + '%' : '—'}</td><td class="num">${m?.core || 0}</td>
+      <td class="refs">${m?.refs.length ? m.refs.slice(0, 3).map(r => `${esc(r.host)} ${r.n}`).join('<br>') : ''}</td>
+      <td>${m ? `<span class="spark" aria-label="visits per day, last 28 days">${m.series.map(v => `<i style="height:${Math.max(1, v / max * 20)}px"></i>`).join('')}</span>` : ''}</td></tr>`;
+  }).join('') || '<tr><td colspan="8" class="empty">No apps yet.</td></tr>';
+
+  const drafts = G.launch.reduce((n, k) => n + k.posts.filter(p => p.status === 'draft').length, 0);
+  $('#launchCount').textContent = drafts ? `${drafts} draft${drafts > 1 ? 's' : ''}` : '0';
+  $('#launchCount').className = 'pill' + (drafts ? ' warn' : '');
+  $('#launchShowAll').textContent = launchAll ? 'Hide handled' : 'Show handled';
+  const kits = G.launch.filter(k => launchAll || k.posts.some(p => p.status === 'draft'));
+  $('#launch').innerHTML = kits.length ? kits.map(k => {
+    const app = apps.find(a => a.slug === k.slug);
+    return `<div class="kit"><strong>${esc(app?.name || k.slug)}</strong> <span class="meta sub">v${k.version} · ${fmtDate(k.createdAt)}</span>
+      ${k.tagline ? `<div class="sub">${esc(k.tagline)}${k.audience ? ' · for ' + esc(k.audience) : ''}</div>` : ''}
+      ${k.posts.filter(p => launchAll || p.status === 'draft').map(p => `<div class="post">
+        <div class="row"><span class="pill ${p.status === 'draft' ? 'warn' : p.status === 'posted' ? 'ok' : ''}">${esc(p.status)}</span><b>${esc(CHANNEL[p.channel] || p.channel)}</b><span class="sub">${esc(p.where)}</span>
+          ${p.postedUrl ? `<a href="${esc(p.postedUrl)}" target="_blank" rel="noopener">post ↗</a>` : ''}</div>
+        ${p.title ? `<div style="margin-top:6px"><b>${esc(p.title)}</b></div>` : ''}<pre>${esc(p.body)}</pre>
+        ${p.status === 'draft' ? `<div class="row"><button class="primary" data-launch="open" data-kit="${esc(k.id)}" data-post="${esc(p.id)}">Copy &amp; open</button>
+          <button data-launch="copy" data-kit="${esc(k.id)}" data-post="${esc(p.id)}">Copy</button>
+          <button data-launch="posted" data-kit="${esc(k.id)}" data-post="${esc(p.id)}">Mark posted</button>
+          <button data-launch="rejected" data-kit="${esc(k.id)}" data-post="${esc(p.id)}">Reject</button></div>` : ''}
+      </div>`).join('')}</div>`; }).join('')
+    : `<div class="empty">${g.launchKit ? 'No drafts waiting. Each build adds a few here.' : 'Launch drafts are off (Growth settings).'}</div>`;
+
+  const f = $('#growthForm');
+  if (!f.contains(document.activeElement)) for (const el of f.elements) if (el.name && el.name in g) {
+    if (el.type === 'checkbox') el.checked = !!g[el.name]; else el.value = g[el.name];
+  }
+}
+async function copyText(t) { try { await navigator.clipboard.writeText(t); return true; } catch { return false; } }
+document.addEventListener('click', async e => {
+  if (e.target.id === 'growthMore') { growthAll = !growthAll; renderGrowth(); return; }
+  if (e.target.id === 'launchShowAll') { launchAll = !launchAll; renderGrowth(); return; }
+  const b = e.target.closest('[data-launch]'); if (!b || !G) return;
+  const k = G.launch.find(x => x.id === b.dataset.kit), p = k?.posts.find(x => x.id === b.dataset.post); if (!p) return;
+  const text = [p.title, p.body].filter(Boolean).join('\n\n');
+  if (b.dataset.launch === 'copy') { const ok = await copyText(text); return toast(ok ? 'Copied' : 'Copy failed', !ok); }
+  if (b.dataset.launch === 'open') {
+    const ok = await copyText(text); const url = composeUrl(p, `https://apps.guillembarta.com/${k.slug}/`);
+    if (url) window.open(url, '_blank', 'noopener');
+    return toast(ok ? 'Copied: paste it in the new tab, then Mark posted' : 'Copy failed: use Copy');
+  }
+  let postedUrl = '';
+  if (b.dataset.launch === 'posted') { postedUrl = prompt('Link to the post (optional, helps track what worked):', ''); if (postedUrl === null) return; }
+  act('launch/update', { kitId: k.id, postId: p.id, status: b.dataset.launch, postedUrl }, b.dataset.launch === 'posted' ? 'Marked as posted' : 'Rejected');
+});
+$('#growthForm').onsubmit = e => {
+  e.preventDefault();
+  const f = e.target, o = {};
+  for (const el of f.elements) if (el.name) o[el.name] = el.type === 'checkbox' ? el.checked : +el.value;
+  act('growth/settings', o, 'Growth settings saved: the next factory run applies them');
+};
 
 function renderSuggestions() {
   const list = S.suggestions || [];
